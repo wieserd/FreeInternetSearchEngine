@@ -278,8 +278,8 @@ def search_local_index(
                 "domain": row["domain"],
                 "snippet": snippet_html,
                 "category": row["category"],
-                "source_label": "School Index",
-                "source_type": "school",
+                "source_label": "Local Index",
+                "source_type": "local",
                 "origin_kind": row["source_type"],
                 "rank": idx,
                 "score": float(row["score"]),
@@ -379,7 +379,7 @@ def update_policy(
     allowed_keys = {
         "allowlist_only_mode",
         "default_search_mode",
-        "force_school_only",
+        "force_local_only",
         "active_provider",
         "cache_ttl_seconds",
         "brave_api_key",
@@ -410,7 +410,7 @@ def update_policy(
         elif key == "cache_ttl_seconds":
             current[key] = max(0, min(86400, int(value)))
         elif key == "default_search_mode":
-            if value in ("hybrid", "school_only", "web_only"):
+            if value in ("hybrid", "local_only", "web_only"):
                 current[key] = value
         elif key == "active_provider":
             if value in ("brave", "mojeek", "searxng", "wikipedia", "simple_wikipedia", "none"):

@@ -86,7 +86,7 @@ BUILTIN_BLOCKED_PHRASES: tuple[str, ...] = (
     "self harm guide",
     "buy weed online",
     "unblocked proxy",
-    "bypass school filter",
+    "bypass content filter",
 )
 
 ADULT_META_RATINGS: frozenset[str] = frozenset(
@@ -201,7 +201,7 @@ class SafeSearchEngine:
         if matched:
             return SafeCheckResult(
                 allowed=False,
-                reason="Your search was blocked by school SafeSearch policy.",
+                reason="Your search was blocked by SafeSearch policy.",
             )
         return SafeCheckResult(allowed=True)
 
@@ -218,13 +218,13 @@ class SafeSearchEngine:
         if domain_matches(domain, self.blocked_domains):
             return SafeCheckResult(
                 allowed=False,
-                reason=f"Domain '{domain}' is on the school blocklist.",
+                reason=f"Domain '{domain}' is on the blocklist.",
             )
 
         if self.allowlist_only_mode and not domain_matches(domain, self.allowed_domains):
             return SafeCheckResult(
                 allowed=False,
-                reason=f"Domain '{domain}' is not in the approved educational allowlist.",
+                reason=f"Domain '{domain}' is not in the approved domain allowlist.",
             )
 
         path_and_query = f"{domain} {parsed.path} {parsed.query}"
@@ -260,7 +260,7 @@ class SafeSearchEngine:
         if matched:
             return SafeCheckResult(
                 allowed=False,
-                reason="Result content blocked by school SafeSearch policy.",
+                reason="Result content blocked by SafeSearch policy.",
             )
 
         return SafeCheckResult(allowed=True)

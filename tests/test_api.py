@@ -8,7 +8,7 @@ from app.providers import ProviderResponse
 
 
 def _make_test_client(tmp_path) -> TestClient:
-    db_path = tmp_path / "test_school.db"
+    db_path = tmp_path / "test_engine.db"
     settings = AppSettings(
         db_path=db_path,
         admin_pin="test-pin-123",
@@ -20,6 +20,11 @@ def _make_test_client(tmp_path) -> TestClient:
     )
     app = create_app(settings)
     return TestClient(app)
+
+
+def test_default_admin_pin_is_neutral(tmp_path):
+    cfg = AppSettings.from_env(db_path_override=tmp_path / "default_pin.db")
+    assert cfg.admin_pin == "admin"
 
 
 def test_pages_and_public_endpoints(tmp_path):
@@ -35,13 +40,13 @@ def test_pages_and_public_endpoints(tmp_path):
         assert policy["safesearch_locked"] is True
 
         # Local seeded search works and ignores safesearch=off
-        res = client.get("/api/search?q=photosynthesis&mode=school_only&safesearch=off")
+        res = client.get("/api/search?q=photosynthesis&mode=local_only&safesearch=off")
         assert res.status_code == 200
         payload = res.json()
         assert payload["safesearch_enforced"] is True
         assert payload["blocked"] is False
         assert payload["total"] >= 1
-        assert payload["results"][0]["source_label"] == "School Index"
+        assert payload["results"][0]["source_label"] == "Local Index"
 
         # Suggestions endpoint returns matching local titles
         sug = client.get("/api/suggestions?q=Photo").json()
@@ -78,7 +83,7 @@ def test_hybrid_search_dedup_cache_and_result_filtering(tmp_path, monkeypatch):
                 provider_label="Brave Search",
                 status="ok",
                 results=[
-                    # Duplicate of seeded Photosynthesis page (should deduplicate in favor of School Index)
+                    # Duplicate of seeded Photosynthesis page (should deduplicate in favor of Local Index)
                     {
                         "title": "Photosynthesis (External Duplicate)",
                         "url": "https://simple.wikipedia.org/wiki/Photosynthesis",
@@ -127,14 +132,14 @@ def test_hybrid_search_dedup_cache_and_result_filtering(tmp_path, monkeypatch):
         urls = [item["url"] for item in r1["results"]]
         assert "https://bet365.com/promo" not in urls
         assert "https://www.khanacademy.org/science/biology/photosynthesis-in-plants" in urls
-        # Duplicate URL appears only once, keeping School Index badge
+        # Duplicate URL appears only once, keeping Local Index badge
         wiki_matches = [
             item
             for item in r1["results"]
             if item["url"] == "https://simple.wikipedia.org/wiki/Photosynthesis"
         ]
         assert len(wiki_matches) == 1
-        assert wiki_matches[0]["source_label"] == "School Index"
+        assert wiki_matches[0]["source_label"] == "Local Index"
 
         # Second identical query uses cache (does not call provider again)
         r2 = client.get("/api/search?q=photosynthesis&mode=hybrid").json()
@@ -182,12 +187,12 @@ def test_admin_auth_policy_updates_and_page_crud(tmp_path):
         )
         assert bad_add.status_code == 400
 
-        # Force school-only mode overrides mode=web_only on search
+        # Force local-only mode overrides mode=web_only on search
         put_resp = client.put(
             "/api/admin/policy",
             headers=headers,
             json={
-                "force_school_only": True,
+                "force_local_only": True,
                 "allowlist_only_mode": True,
                 "allowed_domains": ["nasa.gov"],
             },
@@ -195,7 +200,7 @@ def test_admin_auth_policy_updates_and_page_crud(tmp_path):
         assert put_resp.status_code == 200
 
         search_res = client.get("/api/search?q=Earth&mode=web_only").json()
-        assert search_res["mode"] == "school_only"
+        assert search_res["mode"] == "local_only"
         assert search_res["allowlist_only_mode"] is True
         # Only nasa.gov pages remain visible under allowlist_only_mode=["nasa.gov"]
         assert all(item["domain"].endswith("nasa.gov") for item in search_res["results"])

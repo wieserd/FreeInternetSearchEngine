@@ -1,7 +1,7 @@
 "use strict";
 
 (function () {
-  const STORAGE_KEY = "school_search_admin_pin";
+  const STORAGE_KEY = "search_engine_admin_pin";
   let adminPin = sessionStorage.getItem(STORAGE_KEY) || "";
   let crawlPollTimer = null;
 
@@ -73,7 +73,7 @@
     document.getElementById("stat-cache").textContent = data.stats.cache_hits;
 
     const p = data.policy;
-    document.getElementById("force-school-only").checked = Boolean(p.force_school_only);
+    document.getElementById("force-local-only").checked = Boolean(p.force_local_only);
     document.getElementById("allowlist-only-mode").checked = Boolean(p.allowlist_only_mode);
     document.getElementById("default-search-mode").value = p.default_search_mode || "hybrid";
     document.getElementById("allowed-domains").value = (p.allowed_domains || []).join("\n");
@@ -214,7 +214,7 @@
   document.getElementById("policy-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const payload = {
-      force_school_only: document.getElementById("force-school-only").checked,
+      force_local_only: document.getElementById("force-local-only").checked,
       allowlist_only_mode: document.getElementById("allowlist-only-mode").checked,
       default_search_mode: document.getElementById("default-search-mode").value,
       allowed_domains: linesToList(document.getElementById("allowed-domains").value),
@@ -323,7 +323,7 @@
     const data = await resp.json();
     if (resp.ok) {
       e.target.reset();
-      showToast("Curated page added to School Index.", "");
+      showToast("Curated page added to Local Index.", "");
       await loadAll();
     } else {
       showToast(data.detail || "Could not add page.", "blocked");
@@ -342,7 +342,7 @@
       method: "DELETE",
     });
     if (resp.ok) {
-      showToast("Page removed from School Index.", "");
+      showToast("Page removed from Local Index.", "");
       await loadAll();
     }
   });

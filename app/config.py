@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_DB_PATH = BASE_DIR / "data" / "school_search.db"
+DEFAULT_DB_PATH = BASE_DIR / "data" / "search_engine.db"
 
 DEFAULT_BLOCKED_DOMAINS: list[str] = [
     "pornhub.com",
@@ -70,16 +70,16 @@ class AppSettings:
     @classmethod
     def from_env(cls, db_path_override: Path | str | None = None) -> "AppSettings":
         """Build settings from environment variables with safe defaults."""
-        raw_db = db_path_override or os.getenv("SCHOOL_SEARCH_DB_PATH")
+        raw_db = db_path_override or os.getenv("SEARCH_ENGINE_DB_PATH")
         db_path = Path(raw_db) if raw_db else DEFAULT_DB_PATH
         return cls(
             db_path=db_path,
-            admin_pin=os.getenv("SCHOOL_SEARCH_ADMIN_PIN", "school-admin"),
+            admin_pin=os.getenv("SEARCH_ENGINE_ADMIN_PIN", "admin"),
             brave_api_key=os.getenv("BRAVE_API_KEY", "").strip(),
             mojeek_api_key=os.getenv("MOJEEK_API_KEY", "").strip(),
             searxng_url=os.getenv("SEARXNG_URL", "").strip().rstrip("/"),
-            host=os.getenv("SCHOOL_SEARCH_HOST", "127.0.0.1"),
-            port=int(os.getenv("SCHOOL_SEARCH_PORT", "8000")),
+            host=os.getenv("SEARCH_ENGINE_HOST", "127.0.0.1"),
+            port=int(os.getenv("SEARCH_ENGINE_PORT", "8000")),
         )
 
 
@@ -98,7 +98,7 @@ def default_policy(settings: AppSettings) -> dict:
         "safesearch_locked": True,
         "allowlist_only_mode": False,
         "default_search_mode": "hybrid",
-        "force_school_only": False,
+        "force_local_only": False,
         "active_provider": initial_provider,
         "cache_ttl_seconds": 3600,
         "brave_api_key": "",

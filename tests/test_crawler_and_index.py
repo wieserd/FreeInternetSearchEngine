@@ -4,7 +4,7 @@ import asyncio
 
 import httpx
 
-from app.crawler import SchoolCrawler, is_safe_crawl_target
+from app.crawler import WebCrawler, is_safe_crawl_target
 from app.db import (
     create_crawl_job,
     get_connection,
@@ -155,7 +155,7 @@ def test_crawler_respects_robots_depth_and_safesearch(tmp_path):
                 same_domain_only=True,
             )
 
-        crawler = SchoolCrawler(
+        crawler = WebCrawler(
             db_path, allow_private_hosts=True, crawl_delay_seconds=0.0
         )
         transport = httpx.MockTransport(handler)

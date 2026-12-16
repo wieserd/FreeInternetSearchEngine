@@ -23,7 +23,7 @@ from app.db import (
 )
 from app.safesearch import SafeSearchEngine, extract_domain
 
-USER_AGENT = "FreeInternetSearchEngineBot/1.0 (+https://github.com/wieserd/FreeInternetSearchEngine; SafeSearch educational crawler)"
+USER_AGENT = "FreeInternetSearchEngineBot/1.0 (+https://github.com/wieserd/FreeInternetSearchEngine; SafeSearch crawler)"
 MAX_HTML_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_BODY_CHARS = 50_000
 
@@ -193,7 +193,7 @@ def extract_page_data(url: str, html_text: str) -> ExtractedPage:
     )
 
 
-class SchoolCrawler:
+class WebCrawler:
     """Polite asynchronous breadth-first crawler with SafeSearch enforcement."""
 
     def __init__(

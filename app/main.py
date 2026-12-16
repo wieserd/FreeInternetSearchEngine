@@ -1,4 +1,4 @@
-"""FastAPI application serving the school search UI, API, crawler, and admin console."""
+"""FastAPI application serving the search UI, API, crawler, and admin console."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import AppSettings, PROVIDER_LABELS
-from app.crawler import SchoolCrawler, is_safe_crawl_target, normalize_crawl_url
+from app.crawler import WebCrawler, is_safe_crawl_target, normalize_crawl_url
 from app.db import (
     clear_search_cache,
     count_pages,
@@ -41,8 +41,8 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 class PolicyUpdateRequest(BaseModel):
     allowlist_only_mode: bool | None = None
-    default_search_mode: Literal["hybrid", "school_only", "web_only"] | None = None
-    force_school_only: bool | None = None
+    default_search_mode: Literal["hybrid", "local_only", "web_only"] | None = None
+    force_local_only: bool | None = None
     active_provider: Literal[
         "brave", "mojeek", "searxng", "wikipedia", "simple_wikipedia", "none"
     ] | None = None
@@ -155,7 +155,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         return {
             "safesearch_locked": True,
             "allowlist_only_mode": bool(policy.get("allowlist_only_mode", False)),
-            "force_school_only": bool(policy.get("force_school_only", False)),
+            "force_local_only": bool(policy.get("force_local_only", False)),
             "default_search_mode": policy.get("default_search_mode", "hybrid"),
             "active_provider": provider_key,
             "active_provider_label": PROVIDER_LABELS.get(provider_key, provider_key),
@@ -295,7 +295,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
                 same_domain_only=body.same_domain_only,
             )
 
-        crawler = SchoolCrawler(cfg.db_path)
+        crawler = WebCrawler(cfg.db_path)
         task = asyncio.create_task(
             crawler.run_crawl_job(
                 job_id,

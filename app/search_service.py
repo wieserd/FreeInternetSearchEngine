@@ -34,7 +34,7 @@ def _dedup_key(url: str) -> str:
 def _interleave_results(
     local_results: list[dict], web_results: list[dict], limit: int
 ) -> list[dict]:
-    """Merge and deduplicate local School Index and independent web results."""
+    """Merge and deduplicate Local Index and independent web results."""
     seen: set[str] = set()
     deduped_local: list[dict] = []
     for item in local_results:
@@ -50,7 +50,7 @@ def _interleave_results(
             seen.add(k)
             deduped_web.append(item)
 
-    # Show top curated school matches first (up to 2), then interleave web and remaining school results
+    # Show top curated local matches first (up to 2), then interleave web and remaining local results
     merged: list[dict] = []
     li = 0
     wi = 0
@@ -89,17 +89,17 @@ class SearchService:
         with get_connection(self.db_path) as conn:
             policy = get_policy(conn, self.settings)
 
-        force_school_only = bool(policy.get("force_school_only", False))
+        force_local_only = bool(policy.get("force_local_only", False))
         allowlist_only = bool(policy.get("allowlist_only_mode", False))
 
-        if force_school_only:
-            effective_mode = "school_only"
-        elif mode in ("hybrid", "school_only", "web_only"):
+        if force_local_only:
+            effective_mode = "local_only"
+        elif mode in ("hybrid", "local_only", "web_only"):
             effective_mode = mode
         else:
             default_mode = policy.get("default_search_mode", "hybrid")
             effective_mode = (
-                default_mode if default_mode in ("hybrid", "school_only", "web_only") else "hybrid"
+                default_mode if default_mode in ("hybrid", "local_only", "web_only") else "hybrid"
             )
 
         active_provider_name = str(policy.get("active_provider", "wikipedia"))
@@ -111,7 +111,7 @@ class SearchService:
                 "mode": effective_mode,
                 "safesearch_enforced": True,
                 "allowlist_only_mode": allowlist_only,
-                "force_school_only": force_school_only,
+                "force_local_only": force_local_only,
                 "blocked": False,
                 "blocked_reason": None,
                 "provider_used": active_provider_name,
@@ -137,7 +137,7 @@ class SearchService:
                 "mode": effective_mode,
                 "safesearch_enforced": True,
                 "allowlist_only_mode": allowlist_only,
-                "force_school_only": force_school_only,
+                "force_local_only": force_local_only,
                 "blocked": True,
                 "blocked_reason": query_check.reason,
                 "provider_used": active_provider_name,
@@ -152,7 +152,7 @@ class SearchService:
 
         local_results: list[dict] = []
         filtered_count = 0
-        if effective_mode in ("hybrid", "school_only"):
+        if effective_mode in ("hybrid", "local_only"):
             with get_connection(self.db_path) as conn:
                 raw_local = search_local_index(conn, clean_query, limit=limit)
             local_results, local_filtered = safesearch.filter_results(raw_local)
@@ -170,7 +170,7 @@ class SearchService:
 
             if provider.name == "none":
                 provider_status = "disabled"
-                provider_message = "External web search is disabled by school administrator."
+                provider_message = "External web search is disabled by the administrator."
             else:
                 ttl = int(policy.get("cache_ttl_seconds", 3600))
                 cache_key = f"{provider.name}:{clean_query.lower()}"
@@ -197,7 +197,7 @@ class SearchService:
                 web_results, web_filtered = safesearch.filter_results(raw_web or [])
                 filtered_count += web_filtered
 
-        if effective_mode == "school_only":
+        if effective_mode == "local_only":
             final_results = local_results[:limit]
         elif effective_mode == "web_only":
             final_results = web_results[:limit]
@@ -209,7 +209,7 @@ class SearchService:
             "mode": effective_mode,
             "safesearch_enforced": True,
             "allowlist_only_mode": allowlist_only,
-            "force_school_only": force_school_only,
+            "force_local_only": force_local_only,
             "blocked": False,
             "blocked_reason": None,
             "provider_used": active_provider_name,

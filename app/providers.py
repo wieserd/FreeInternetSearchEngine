@@ -58,7 +58,7 @@ class NoneProvider:
             provider_label=self.label,
             status="disabled",
             results=[],
-            message="External web search is disabled; searching local School Index only.",
+            message="External web search is disabled; searching Local Index only.",
         )
 
 

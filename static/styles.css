@@ -419,7 +419,7 @@ a:hover {
   flex-shrink: 0;
 }
 
-.source-badge.school {
+.source-badge.local {
   background: var(--emerald-soft);
   color: var(--emerald);
   border: 1px solid var(--emerald-border);

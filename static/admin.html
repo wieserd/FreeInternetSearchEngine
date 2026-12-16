@@ -25,18 +25,18 @@
     <section id="login-card" class="card" style="max-width: 440px; margin: 3rem auto;">
       <h2>Administrator Sign-In</h2>
       <p class="muted">
-        Enter the school administrator PIN to manage SafeSearch policies, independent web providers, and the custom educational crawler.
+        Enter the administrator PIN to manage SafeSearch policies, independent web providers, and the custom crawler.
       </p>
       <form id="login-form">
         <div class="field">
           <label for="pin-input">Admin PIN</label>
-          <input id="pin-input" type="password" placeholder="Default dev PIN: school-admin" required>
+          <input id="pin-input" type="password" placeholder="Default dev PIN: admin" required>
         </div>
         <div id="login-error" class="status-banner blocked hidden"></div>
         <button class="btn btn-primary" type="submit">Unlock Admin Console</button>
       </form>
       <p class="muted" style="margin-top: 0.9rem;">
-        Set <code>SCHOOL_SEARCH_ADMIN_PIN</code> in your environment before deploying to a school network.
+        Set <code>SEARCH_ENGINE_ADMIN_PIN</code> in your environment before deploying to a network.
       </p>
     </section>
 
@@ -48,14 +48,14 @@
         <button type="button" class="admin-tab active" data-tab="overview">Overview &amp; Stats</button>
         <button type="button" class="admin-tab" data-tab="policy">SafeSearch &amp; Access Policy</button>
         <button type="button" class="admin-tab" data-tab="providers">Independent Web Index</button>
-        <button type="button" class="admin-tab" data-tab="crawler">Custom Crawler &amp; School Index</button>
+        <button type="button" class="admin-tab" data-tab="crawler">Custom Crawler &amp; Local Index</button>
       </div>
 
       <!-- Tab 1: Overview -->
       <div id="tab-overview" class="tab-panel">
         <div class="stats-grid">
           <div class="stat-tile">
-            <div class="stat-label">Indexed School Pages</div>
+            <div class="stat-label">Indexed Local Pages</div>
             <div id="stat-pages" class="stat-value">0</div>
           </div>
           <div class="stat-tile">
@@ -86,7 +86,7 @@
         <form id="policy-form" class="card">
           <h2>SafeSearch &amp; Access Controls</h2>
           <p class="muted">
-            SafeSearch is permanently enforced at the server level—students cannot disable it via URL parameters or browser settings.
+            SafeSearch is permanently enforced at the server level—users cannot disable it via URL parameters or browser settings.
           </p>
 
           <label class="checkbox-row">
@@ -94,8 +94,8 @@
             <span><strong>Strict SafeSearch Locked</strong> (Always active across queries, URLs, meta tags, and results)</span>
           </label>
           <label class="checkbox-row">
-            <input id="force-school-only" type="checkbox">
-            <span><strong>Force School-Index-Only Mode</strong> (Disable live web search for students; use local curated + crawled pages only)</span>
+            <input id="force-local-only" type="checkbox">
+            <span><strong>Force Local-Index-Only Mode</strong> (Disable live web search for users; use local curated + crawled pages only)</span>
           </label>
           <label class="checkbox-row">
             <input id="allowlist-only-mode" type="checkbox">
@@ -103,17 +103,17 @@
           </label>
 
           <div class="field" style="margin-top: 1rem; max-width: 300px;">
-            <label for="default-search-mode">Default Student Search Mode</label>
+            <label for="default-search-mode">Default Search Mode</label>
             <select id="default-search-mode">
               <option value="hybrid">All Sources (Hybrid)</option>
-              <option value="school_only">School Index Only</option>
+              <option value="local_only">Local Index Only</option>
               <option value="web_only">Independent Web Only</option>
             </select>
           </div>
 
           <div class="form-grid">
             <div class="field">
-              <label for="allowed-domains">Approved Educational Domains (one per line)</label>
+              <label for="allowed-domains">Approved Domains (one per line)</label>
               <textarea id="allowed-domains" rows="8"></textarea>
             </div>
             <div class="field">
@@ -122,7 +122,7 @@
             </div>
             <div class="field">
               <label for="custom-keywords">Custom Blocked Keywords / Phrases (one per line)</label>
-              <textarea id="custom-keywords" rows="8" placeholder="Add school-specific terms…"></textarea>
+              <textarea id="custom-keywords" rows="8" placeholder="Add custom blocked terms…"></textarea>
             </div>
           </div>
 
@@ -143,11 +143,11 @@
               <label for="active-provider">Active External Provider</label>
               <select id="active-provider">
                 <option value="wikipedia">Wikipedia (EN — No API key required)</option>
-                <option value="simple_wikipedia">Simple Wikipedia (Student-friendly — No key required)</option>
+                <option value="simple_wikipedia">Simple Wikipedia (Easy-to-read — No key required)</option>
                 <option value="brave">Brave Search API (Independent Web Index)</option>
                 <option value="mojeek">Mojeek API (Independent Crawler Index)</option>
                 <option value="searxng">Self-Hosted SearXNG (Google engine excluded)</option>
-                <option value="none">Disabled (Local School Index only)</option>
+                <option value="none">Disabled (Local Index only)</option>
               </select>
             </div>
             <div class="field">
@@ -167,7 +167,7 @@
             </div>
             <div class="field">
               <label for="searxng-url">Self-Hosted SearXNG Base URL</label>
-              <input id="searxng-url" type="url" placeholder="https://search.yourschool.org">
+              <input id="searxng-url" type="url" placeholder="https://search.example.org">
             </div>
           </div>
 
@@ -179,7 +179,7 @@
         </form>
       </div>
 
-      <!-- Tab 4: Custom Crawler & School Index -->
+      <!-- Tab 4: Custom Crawler & Local Index -->
       <div id="tab-crawler" class="tab-panel hidden">
         <div class="card">
           <h2>Launch Educational Web Crawl</h2>
@@ -261,7 +261,7 @@
               <label for="manual-body">Full Text / Keywords</label>
               <textarea id="manual-body" rows="3" placeholder="Educational text to index…"></textarea>
             </div>
-            <button class="btn btn-primary" type="submit">Add to School Index</button>
+            <button class="btn btn-primary" type="submit">Add to Local Index</button>
           </form>
         </div>
 

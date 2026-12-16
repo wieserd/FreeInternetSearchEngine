@@ -16,7 +16,7 @@
   const footerCount = document.getElementById("footer-index-count");
 
   let activeMode = "hybrid";
-  let forceSchoolOnly = false;
+  let forceLocalOnly = false;
   let suggestTimer = null;
 
   function escapeHtml(text) {
@@ -40,7 +40,7 @@
   function updateModeButtons() {
     modeButtons.forEach((btn) => {
       const mode = btn.dataset.mode;
-      if (forceSchoolOnly && mode !== "school_only") {
+      if (forceLocalOnly && mode !== "local_only") {
         btn.classList.add("hidden");
       } else {
         btn.classList.remove("hidden");
@@ -54,9 +54,9 @@
       const resp = await fetch("/api/policy/public");
       if (!resp.ok) return;
       const data = await resp.json();
-      forceSchoolOnly = Boolean(data.force_school_only);
-      if (forceSchoolOnly) {
-        activeMode = "school_only";
+      forceLocalOnly = Boolean(data.force_local_only);
+      if (forceLocalOnly) {
+        activeMode = "local_only";
       } else if (data.default_search_mode) {
         activeMode = data.default_search_mode;
       }
@@ -64,10 +64,10 @@
       const modeBadge = data.allowlist_only_mode
         ? "Allowlist Only"
         : data.active_provider_label;
-      providerPill.textContent = forceSchoolOnly
-        ? "Mode: School Index Only"
+      providerPill.textContent = forceLocalOnly
+        ? "Mode: Local Index Only"
         : `Web: ${modeBadge}`;
-      footerCount.textContent = `${data.indexed_page_count} curated pages in School Index`;
+      footerCount.textContent = `${data.indexed_page_count} curated pages in Local Index`;
       updateModeButtons();
     } catch (_err) {
       providerPill.textContent = "Index Ready";
@@ -92,7 +92,7 @@
 
     if (data.blocked) {
       showBanner(
-        data.blocked_reason || "This search was blocked by school SafeSearch policy.",
+        data.blocked_reason || "This search was blocked by SafeSearch policy.",
         "blocked"
       );
       resultsMeta.textContent = "";
@@ -102,12 +102,12 @@
 
     if (data.provider_status === "unconfigured" || data.provider_status === "error") {
       showBanner(
-        `${data.provider_message} Showing available School Index results.`,
+        `${data.provider_message} Showing available Local Index results.`,
         "warn"
       );
     } else if (data.filtered_count > 0) {
       showBanner(
-        `SafeSearch filtered ${data.filtered_count} result(s) that did not meet school policy.`,
+        `SafeSearch filtered ${data.filtered_count} result(s) that did not meet policy.`,
         ""
       );
     } else {
@@ -133,7 +133,7 @@
         const initial = escapeHtml(domain.charAt(0).toUpperCase() || "W");
         const safeUrl = escapeHtml(item.url);
         const safeTitle = escapeHtml(item.title);
-        const badgeClass = item.source_type === "school" ? "school" : "web";
+        const badgeClass = item.source_type === "local" ? "local" : "web";
         const safeBadge = escapeHtml(item.source_label || "Web");
         const snippetHtml = sanitizeSnippetHtml(item.snippet || "");
 
@@ -254,7 +254,7 @@
     const params = new URLSearchParams(window.location.search);
     const q = params.get("q") || "";
     const m = params.get("mode");
-    if (m && ["hybrid", "school_only", "web_only"].includes(m) && !forceSchoolOnly) {
+    if (m && ["hybrid", "local_only", "web_only"].includes(m) && !forceLocalOnly) {
       activeMode = m;
       updateModeButtons();
     }
@@ -274,8 +274,8 @@
     const initialMode = params.get("mode");
     if (
       initialMode &&
-      ["hybrid", "school_only", "web_only"].includes(initialMode) &&
-      !forceSchoolOnly
+      ["hybrid", "local_only", "web_only"].includes(initialMode) &&
+      !forceLocalOnly
     ) {
       activeMode = initialMode;
       updateModeButtons();

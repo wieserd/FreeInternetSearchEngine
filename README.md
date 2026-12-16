@@ -1,14 +1,17 @@
+![FreeInternetSearchEngine](README/banner.jpg)
+
 # FreeInternetSearchEngine
 
 **A free web search for schools, organizations, etc.**
 
-FreeInternetSearchEngine is a self-hosted, Google-independent search web application built for schools, organizations, and communities. It combines:
+FreeInternetSearchEngine is a self-hosted, Google-independent search engine combining a **custom polite web crawler + SQLite FTS5 index** with **independent external search providers** (Brave Search, Mojeek, self-hosted SearXNG, or Wikipedia/Simple Wikipedia) and **server-locked SafeSearch** with zero user tracking.
 
-1. **Custom Educational Crawler + SQLite FTS5 Search Index**: Crawl approved educational websites politely (`robots.txt`-compliant, SSRF-protected, SafeSearch-screened) and search them with BM25 ranking and highlighted snippets. Comes pre-seeded with 16 starter educational articles across science, math, history, literature, and computer science.
-2. **Independent External Web Index**: Connect to non-Google search indexes (**Brave Search API**, **Mojeek API**, self-hosted **SearXNG** with Google excluded, or zero-key **Wikipedia / Simple Wikipedia**).
-3. **Server-Enforced SafeSearch & Privacy**:
-   - SafeSearch is locked strictly on the server (query screening, domain blocklist + subdomain matching, optional allowlist-only mode, HTML `rating` / `RTA` meta tag screening, and result content filtering).
-   - Zero ads, zero student accounts, zero IP or search-history logging, and zero external CDN/font requests.
+## Key Features
+
+- **Google-Independent Web Search** — Backed by Brave Search API, Mojeek API, self-hosted SearXNG (excluding Google), or zero-key Wikipedia / Simple Wikipedia.
+- **Custom Polite Crawler & Local FTS5 Index** — Crawl approved websites (`robots.txt`-compliant, SSRF-guarded, BM25-ranked) and manage curated pages from the Admin Console.
+- **Server-Locked SafeSearch** — Enforced across queries, URLs, domain allowlists/blocklists, HTML `rating`/`RTA` meta tags, and search results; cannot be disabled by users.
+- **Zero Tracking & Zero Ads** — No accounts, no IP logging, no search-history logs, and no external frontend CDNs or fonts.
 
 ## Quick Start
 
@@ -16,29 +19,18 @@ FreeInternetSearchEngine is a self-hosted, Google-independent search web applica
 python3 run.py
 ```
 
-Then open:
-- Student Search UI: `http://127.0.0.1:8000`
-- Admin Console: `http://127.0.0.1:8000/admin` (default dev PIN: `school-admin`)
+- **Search UI**: `http://127.0.0.1:8000`
+- **Admin Console**: `http://127.0.0.1:8000/admin` (default dev PIN: `admin`, configurable via `SEARCH_ENGINE_ADMIN_PIN`)
 
-## Environment Configuration
+## Documentation
 
-| Variable | Description | Default |
-|---|---|---|
-| `SCHOOL_SEARCH_ADMIN_PIN` | Administrator PIN for `/admin` and `/api/admin/*` | `school-admin` |
-| `BRAVE_API_KEY` | Brave Search API key (`safesearch=strict`) | _(unset)_ |
-| `MOJEEK_API_KEY` | Mojeek API key (`safe=1`) | _(unset)_ |
-| `SEARXNG_URL` | Base URL for a self-hosted SearXNG instance (`safesearch=2`) | _(unset)_ |
-| `SCHOOL_SEARCH_DB_PATH` | Path to the SQLite database file | `data/school_search.db` |
-| `SCHOOL_SEARCH_HOST` | Bind host | `127.0.0.1` |
-| `SCHOOL_SEARCH_PORT` | Bind port | `8000` |
-
-If no external API keys are set, FreeInternetSearchEngine defaults to **Wikipedia (EN)** alongside the local **School Index** and can also be locked to **School Index Only** from the Admin Console.
-
-## Running Tests
-
-```bash
-python3 -m pytest -v
-```
+| Section | Description |
+|---|---|
+| [Quick Start](README/QUICKSTART.md) | Setup, running locally, and executing the offline test suite |
+| [Configuration & Providers](README/CONFIGURATION.md) | `SEARCH_ENGINE_*` environment variables, external providers, and caching |
+| [Architecture & Crawler](README/ARCHITECTURE.md) | Hybrid search flow, SQLite FTS5 ranking, `WebCrawler`, and project layout |
+| [SafeSearch & Privacy](README/SAFESEARCH_AND_PRIVACY.md) | Multi-layer SafeSearch filtering and zero-tracking guarantees |
+| [API & Admin Console](README/API_AND_ADMIN.md) | Public and PIN-protected REST endpoints and Admin Console features |
 
 ## License
 
