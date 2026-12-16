@@ -180,7 +180,7 @@
       const data = await resp.json();
       renderResults(data);
     } catch (_err) {
-      showBanner("Unable to reach the SchoolSearch server.", "warn");
+      showBanner("Unable to reach the FreeInternetSearchEngine server.", "warn");
     }
   }
 

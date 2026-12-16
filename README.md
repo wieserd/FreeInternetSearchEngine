@@ -1,6 +1,8 @@
-# SchoolSearch — Independent Safe Search Engine for Schools
+# FreeInternetSearchEngine
 
-SchoolSearch is a self-hosted, Google-independent search web application built for schools. It combines:
+**A free web search for schools, organizations, etc.**
+
+FreeInternetSearchEngine is a self-hosted, Google-independent search web application built for schools, organizations, and communities. It combines:
 
 1. **Custom Educational Crawler + SQLite FTS5 Search Index**: Crawl approved educational websites politely (`robots.txt`-compliant, SSRF-protected, SafeSearch-screened) and search them with BM25 ranking and highlighted snippets. Comes pre-seeded with 16 starter educational articles across science, math, history, literature, and computer science.
 2. **Independent External Web Index**: Connect to non-Google search indexes (**Brave Search API**, **Mojeek API**, self-hosted **SearXNG** with Google excluded, or zero-key **Wikipedia / Simple Wikipedia**).
@@ -30,7 +32,7 @@ Then open:
 | `SCHOOL_SEARCH_HOST` | Bind host | `127.0.0.1` |
 | `SCHOOL_SEARCH_PORT` | Bind port | `8000` |
 
-If no external API keys are set, SchoolSearch defaults to **Wikipedia (EN)** alongside the local **School Index** and can also be locked to **School Index Only** from the Admin Console.
+If no external API keys are set, FreeInternetSearchEngine defaults to **Wikipedia (EN)** alongside the local **School Index** and can also be locked to **School Index Only** from the Admin Console.
 
 ## Running Tests
 

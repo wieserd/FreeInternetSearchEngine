@@ -1,4 +1,4 @@
-"""Entrypoint to launch SchoolSearch locally."""
+"""Entrypoint to launch FreeInternetSearchEngine locally."""
 
 import uvicorn
 

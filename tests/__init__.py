@@ -1,1 +1,1 @@
-"""Automated test suite for SchoolSearch."""
+"""Automated test suite for FreeInternetSearchEngine."""

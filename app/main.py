@@ -118,7 +118,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
             task.cancel()
 
     app = FastAPI(
-        title="SchoolSearch — Independent Safe Search Engine",
+        title="FreeInternetSearchEngine — A free web search for schools, organizations, etc.",
         version="1.0.0",
         lifespan=lifespan,
     )

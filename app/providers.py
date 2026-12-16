@@ -280,7 +280,7 @@ class WikipediaProvider:
             "format": "json",
             "utf8": "1",
         }
-        headers = {"User-Agent": "SchoolSearchEngine/1.0 (educational web app)"}
+        headers = {"User-Agent": "FreeInternetSearchEngine/1.0 (https://github.com/wieserd/FreeInternetSearchEngine)"}
         try:
             async with httpx.AsyncClient(timeout=8.0, headers=headers) as client:
                 resp = await client.get(self.endpoint, params=params)

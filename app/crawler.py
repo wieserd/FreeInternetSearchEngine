@@ -23,7 +23,7 @@ from app.db import (
 )
 from app.safesearch import SafeSearchEngine, extract_domain
 
-USER_AGENT = "SchoolSearchBot/1.0 (+https://school-search.local/bot; SafeSearch educational crawler)"
+USER_AGENT = "FreeInternetSearchEngineBot/1.0 (+https://github.com/wieserd/FreeInternetSearchEngine; SafeSearch educational crawler)"
 MAX_HTML_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_BODY_CHARS = 50_000
 
