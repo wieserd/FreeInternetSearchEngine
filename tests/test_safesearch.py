@@ -92,6 +92,15 @@ def test_default_allowed_domains_include_arxiv_and_open_knowledge():
         "https://www.esa.int/Science_Exploration/Space_Science",
         "https://ourworldindata.org/co2-and-greenhouse-gas-emissions",
         "https://www.loc.gov/collections/",
+        "https://www.reuters.com/world/",
+        "https://apnews.com/science",
+        "https://www.dw.com/en/top-stories/s-9097",
+        "https://www.tagesschau.de/",
+        "https://science.orf.at/",
+        "https://www.france24.com/en/",
+        "https://theconversation.com/global",
+        "https://www.quantamagazine.org/",
+        "https://www.snexplores.org/",
     ]:
         assert engine.check_url(url).allowed, f"Expected allowlisted domain for {url}"
     assert not engine.check_url("https://random-unverified-blog.example/post").allowed

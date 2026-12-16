@@ -29,11 +29,19 @@ FreeInternetSearchEngine never depends on Google Search. You can switch provider
 
 ## Default Approved Allowlist Domains
 
-When **Allowlist-Only Mode** is enabled, `app/config.py` ships with 50+ curated open-knowledge domains across research (`arxiv.org`, `pubmed.ncbi.nlm.nih.gov`, `doaj.org`, `plos.org`, `biorxiv.org`, `semanticscholar.org`, `openalex.org`), reference (`wikipedia.org`, `simple.wikipedia.org`, `britannica.com`, `plato.stanford.edu`, `wolframalpha.com`), textbooks & libraries (`khanacademy.org`, `openstax.org`, `mit.edu`, `gutenberg.org`, `openlibrary.org`, `archive.org`), science & data (`nasa.gov`, `esa.int`, `noaa.gov`, `cern.ch`, `ourworldindata.org`), coding (`developer.mozilla.org`, `docs.python.org`, `code.org`), and history/civics (`loc.gov`, `archives.gov`, `unesco.org`). Admins can customize this list in `/admin`.
+When **Allowlist-Only Mode** is enabled, `app/config.py` ships with 85+ curated open-knowledge and news domains across research (`arxiv.org`, `pubmed.ncbi.nlm.nih.gov`, `doaj.org`, `plos.org`, `biorxiv.org`, `semanticscholar.org`, `openalex.org`), reference (`wikipedia.org`, `simple.wikipedia.org`, `britannica.com`, `plato.stanford.edu`, `wolframalpha.com`), textbooks & libraries (`khanacademy.org`, `openstax.org`, `mit.edu`, `gutenberg.org`, `openlibrary.org`, `archive.org`), science & data (`nasa.gov`, `esa.int`, `noaa.gov`, `cern.ch`, `ourworldindata.org`), coding (`developer.mozilla.org`, `docs.python.org`, `code.org`), history/civics (`loc.gov`, `archives.gov`, `unesco.org`), and news & science journalism (`reuters.com`, `apnews.com`, `bbc.com`, `npr.org`, `dw.com`, `tagesschau.de`, `orf.at`, `france24.com`, `elpais.com`, `lemonde.fr`, `theconversation.com`, `nature.com`, `quantamagazine.org`, `snexplores.org`). Admins can customize this list in `/admin`.
 
 ## Query Caching
 
 External web results are cached in SQLite (`search_cache`) for `cache_ttl_seconds` (default `3600` seconds) to reduce latency and external API usage. SafeSearch allowlist/blocklist filters are still evaluated dynamically on cached entries so policy changes take effect immediately.
+
+## Appearance & No-Code Branding
+
+Administrators can customize the UI without editing code from `/admin` -> **Appearance & Branding**:
+
+- **Presets & Color Pickers**: Choose from 5 starter palettes or set custom hex colors for light mode while keeping user Dark and High-Contrast accessibility themes protected.
+- **Identity, Logo & Quick Topics**: Customize site title, hero heading/subtitle, footer text, home quick-topic chips, corner roundness, result density, or upload a PNG/JPEG/WebP logo (stored under `data/branding/`).
+- **Custom CSS & Theme JSON**: Add optional custom CSS in `/admin` (or drop a `data/custom.css` file next to the database) and export/import themes as JSON.
 
 ---
 

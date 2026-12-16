@@ -4,6 +4,9 @@
   const STORAGE_KEY = "search_engine_admin_pin";
   let adminPin = sessionStorage.getItem(STORAGE_KEY) || "";
   let crawlPollTimer = null;
+  let brandingPresets = {};
+  let activePresetKey = "classic_blue";
+  let currentLogoUrl = "";
 
   const loginCard = document.getElementById("login-card");
   const loginForm = document.getElementById("login-form");
@@ -170,7 +173,178 @@
     if (!resp.ok) throw new Error("Failed to load overview");
     const data = await resp.json();
     populateOverview(data);
-    await loadPages();
+    await Promise.all([loadPages(), loadBranding()]);
+  }
+
+  function syncColorPair(pickerId, hexId) {
+    const picker = document.getElementById(pickerId);
+    const hex = document.getElementById(hexId);
+    picker.addEventListener("input", () => {
+      hex.value = picker.value;
+      activePresetKey = "custom";
+      renderPresetButtons();
+      updateLivePreview();
+    });
+    hex.addEventListener("input", () => {
+      if (/^#[0-9a-fA-F]{6}$/.test(hex.value.trim())) {
+        picker.value = hex.value.trim();
+        activePresetKey = "custom";
+        renderPresetButtons();
+        updateLivePreview();
+      }
+    });
+  }
+
+  function renderPresetButtons() {
+    const container = document.getElementById("preset-buttons");
+    if (!container) return;
+    container.innerHTML = Object.entries(brandingPresets)
+      .map(([key, preset]) => {
+        const activeClass = key === activePresetKey ? " active" : "";
+        return `
+          <button type="button" class="preset-btn${activeClass}" data-preset="${escapeHtml(key)}">
+            <span class="preset-swatch" style="background: ${escapeHtml(preset.primary_color)}"></span>
+            <span>${escapeHtml(preset.label)}</span>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  function collectBrandingFormPayload() {
+    return {
+      site_name: document.getElementById("brand-site-name").value.trim(),
+      page_title: document.getElementById("brand-page-title").value.trim(),
+      hero_title: document.getElementById("brand-hero-title").value.trim(),
+      hero_subtitle: document.getElementById("brand-hero-subtitle").value.trim(),
+      footer_text: document.getElementById("brand-footer-text").value.trim(),
+      brand_mark_text: document.getElementById("brand-mark-text").value.trim() || "F",
+      preset: activePresetKey,
+      primary_color: document.getElementById("brand-primary-hex").value.trim(),
+      bg_color: document.getElementById("brand-bg-hex").value.trim(),
+      surface_color: document.getElementById("brand-surface-hex").value.trim(),
+      link_color: document.getElementById("brand-link-hex").value.trim(),
+      corner_style: document.getElementById("brand-corner-style").value,
+      density: document.getElementById("brand-density").value,
+      show_quick_topics: document.getElementById("brand-show-quick-topics").checked,
+      show_privacy_badges: document.getElementById("brand-show-privacy-badges").checked,
+      show_hero_subtitle: document.getElementById("brand-show-hero-subtitle").checked,
+      quick_topics: linesToList(document.getElementById("brand-quick-topics").value),
+      custom_css: document.getElementById("brand-custom-css").value,
+    };
+  }
+
+  function updateLivePreview() {
+    const p = collectBrandingFormPayload();
+    const frame = document.getElementById("brand-preview-frame");
+    const card = document.getElementById("preview-result-card");
+    const searchBtn = document.getElementById("preview-search-btn");
+    const searchBar = document.getElementById("preview-searchbar");
+    const linkEl = document.getElementById("preview-result-link");
+    const markEl = document.getElementById("preview-mark");
+    const logoImg = document.getElementById("preview-logo-img");
+
+    const radius =
+      p.corner_style === "sharp" ? "4px" : p.corner_style === "pill" ? "999px" : "12px";
+
+    frame.style.background = p.bg_color;
+    frame.style.borderRadius = p.corner_style === "sharp" ? "4px" : "12px";
+    card.style.background = p.surface_color;
+    card.style.padding = p.density === "compact" ? "0.65rem 0.9rem" : "1rem 1.2rem";
+    card.style.borderRadius = p.corner_style === "sharp" ? "4px" : "12px";
+    searchBar.style.background = p.surface_color;
+    searchBar.style.borderRadius = radius;
+    searchBtn.style.background = p.primary_color;
+    searchBtn.style.borderRadius = radius;
+    linkEl.style.color = p.link_color;
+    markEl.style.background = p.primary_color;
+    markEl.textContent = p.brand_mark_text || "F";
+
+    if (currentLogoUrl) {
+      logoImg.src = currentLogoUrl;
+      logoImg.classList.remove("hidden");
+      markEl.classList.add("hidden");
+    } else {
+      logoImg.classList.add("hidden");
+      markEl.classList.remove("hidden");
+    }
+
+    document.getElementById("preview-site-name").textContent =
+      p.site_name || "FreeInternetSearchEngine";
+    document.getElementById("preview-hero-title").textContent =
+      p.hero_title || p.site_name || "FreeInternetSearchEngine";
+
+    const subEl = document.getElementById("preview-hero-subtitle");
+    subEl.classList.toggle("hidden", !p.show_hero_subtitle);
+    subEl.textContent =
+      p.hero_subtitle || "A free web search for schools, organizations, etc.";
+
+    document
+      .getElementById("preview-privacy-pill")
+      .classList.toggle("hidden", !p.show_privacy_badges);
+
+    const topicsEl = document.getElementById("preview-quick-topics");
+    topicsEl.classList.toggle("hidden", !p.show_quick_topics || !p.quick_topics.length);
+    topicsEl.innerHTML = p.quick_topics
+      .slice(0, 6)
+      .map((t) => `<span class="pill">${escapeHtml(t)}</span>`)
+      .join("");
+  }
+
+  function populateBrandingForm(a) {
+    activePresetKey = a.preset || "classic_blue";
+    currentLogoUrl = a.logo_url || "";
+
+    document.getElementById("brand-site-name").value = a.site_name || "";
+    document.getElementById("brand-page-title").value = a.page_title || "";
+    document.getElementById("brand-hero-title").value = a.hero_title || "";
+    document.getElementById("brand-hero-subtitle").value = a.hero_subtitle || "";
+    document.getElementById("brand-footer-text").value = a.footer_text || "";
+    document.getElementById("brand-mark-text").value = a.brand_mark_text || "F";
+
+    const pairs = [
+      ["brand-primary-color", "brand-primary-hex", a.primary_color || "#2563eb"],
+      ["brand-bg-color", "brand-bg-hex", a.bg_color || "#f6f8fc"],
+      ["brand-surface-color", "brand-surface-hex", a.surface_color || "#ffffff"],
+      ["brand-link-color", "brand-link-hex", a.link_color || "#1e40af"],
+    ];
+    pairs.forEach(([pId, hId, val]) => {
+      document.getElementById(pId).value = val;
+      document.getElementById(hId).value = val;
+    });
+
+    document.getElementById("brand-corner-style").value = a.corner_style || "rounded";
+    document.getElementById("brand-density").value = a.density || "comfortable";
+    document.getElementById("brand-show-quick-topics").checked = a.show_quick_topics !== false;
+    document.getElementById("brand-show-privacy-badges").checked = a.show_privacy_badges !== false;
+    document.getElementById("brand-show-hero-subtitle").checked = a.show_hero_subtitle !== false;
+    document.getElementById("brand-quick-topics").value = (a.quick_topics || []).join("\n");
+    document.getElementById("brand-custom-css").value = a.custom_css || "";
+
+    const thumb = document.getElementById("brand-logo-thumb");
+    const noneLabel = document.getElementById("brand-logo-none");
+    const removeBtn = document.getElementById("remove-logo-btn");
+    if (currentLogoUrl) {
+      thumb.src = currentLogoUrl;
+      thumb.classList.remove("hidden");
+      noneLabel.classList.add("hidden");
+      removeBtn.classList.remove("hidden");
+    } else {
+      thumb.classList.add("hidden");
+      noneLabel.classList.remove("hidden");
+      removeBtn.classList.add("hidden");
+    }
+
+    renderPresetButtons();
+    updateLivePreview();
+  }
+
+  async function loadBranding() {
+    const resp = await adminFetch("/api/admin/branding");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    brandingPresets = data.presets || {};
+    populateBrandingForm(data.appearance || {});
   }
 
   loginForm.addEventListener("submit", async (e) => {
@@ -344,6 +518,165 @@
     if (resp.ok) {
       showToast("Page removed from Local Index.", "");
       await loadAll();
+    }
+  });
+
+  syncColorPair("brand-primary-color", "brand-primary-hex");
+  syncColorPair("brand-bg-color", "brand-bg-hex");
+  syncColorPair("brand-surface-color", "brand-surface-hex");
+  syncColorPair("brand-link-color", "brand-link-hex");
+
+  [
+    "brand-site-name",
+    "brand-hero-title",
+    "brand-hero-subtitle",
+    "brand-mark-text",
+    "brand-corner-style",
+    "brand-density",
+    "brand-show-quick-topics",
+    "brand-show-privacy-badges",
+    "brand-show-hero-subtitle",
+    "brand-quick-topics",
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("input", updateLivePreview);
+      el.addEventListener("change", updateLivePreview);
+    }
+  });
+
+  document.getElementById("preset-buttons").addEventListener("click", (e) => {
+    const btn = e.target.closest(".preset-btn");
+    if (!btn) return;
+    const key = btn.dataset.preset;
+    const preset = brandingPresets[key];
+    if (!preset) return;
+    activePresetKey = key;
+    document.getElementById("brand-primary-color").value = preset.primary_color;
+    document.getElementById("brand-primary-hex").value = preset.primary_color;
+    document.getElementById("brand-bg-color").value = preset.bg_color;
+    document.getElementById("brand-bg-hex").value = preset.bg_color;
+    document.getElementById("brand-surface-color").value = preset.surface_color;
+    document.getElementById("brand-surface-hex").value = preset.surface_color;
+    document.getElementById("brand-link-color").value = preset.link_color;
+    document.getElementById("brand-link-hex").value = preset.link_color;
+    renderPresetButtons();
+    updateLivePreview();
+  });
+
+  document.getElementById("branding-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = collectBrandingFormPayload();
+    const resp = await adminFetch("/api/admin/branding", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+      populateBrandingForm(data.appearance);
+      if (window.FISE_BRANDING) await window.FISE_BRANDING.refreshBranding(true);
+      showToast("Appearance & branding saved.", "");
+    } else {
+      showToast(data.detail || "Failed to save appearance.", "blocked");
+    }
+  });
+
+  document.getElementById("reset-branding-btn").addEventListener("click", async () => {
+    const resp = await adminFetch("/api/admin/branding/reset", { method: "POST" });
+    if (resp.ok) {
+      const data = await resp.json();
+      populateBrandingForm(data.appearance);
+      if (window.FISE_BRANDING) await window.FISE_BRANDING.refreshBranding(true);
+      showToast("Appearance reset to defaults.", "");
+    }
+  });
+
+  document.getElementById("export-theme-btn").addEventListener("click", () => {
+    const payload = collectBrandingFormPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "freeinternetsearchengine-theme.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  document.getElementById("import-theme-btn").addEventListener("click", () => {
+    document.getElementById("import-theme-file").click();
+  });
+
+  document.getElementById("import-theme-file").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = JSON.parse(text);
+      delete imported.logo_url;
+      const resp = await adminFetch("/api/admin/branding", {
+        method: "PUT",
+        body: JSON.stringify(imported),
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        populateBrandingForm(data.appearance);
+        if (window.FISE_BRANDING) await window.FISE_BRANDING.refreshBranding(true);
+        showToast("Theme JSON imported and applied.", "");
+      } else {
+        showToast(data.detail || "Invalid theme values.", "blocked");
+      }
+    } catch (_err) {
+      showToast("Could not parse theme JSON file.", "blocked");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  document.getElementById("upload-logo-btn").addEventListener("click", async () => {
+    const fileInput = document.getElementById("brand-logo-file");
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      showToast("Please choose a PNG, JPEG, or WebP logo file first.", "warn");
+      return;
+    }
+    if (file.size > 1048576) {
+      showToast("Logo file exceeds the 1 MB limit.", "blocked");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const resp = await adminFetch("/api/admin/branding/logo", {
+        method: "POST",
+        body: JSON.stringify({
+          filename: file.name,
+          content_type: file.type || "image/png",
+          data_base64: String(reader.result || ""),
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        fileInput.value = "";
+        populateBrandingForm(data.appearance);
+        if (window.FISE_BRANDING) await window.FISE_BRANDING.refreshBranding(false);
+        showToast("Custom logo uploaded.", "");
+      } else {
+        showToast(data.detail || "Logo upload failed.", "blocked");
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById("remove-logo-btn").addEventListener("click", async () => {
+    const resp = await adminFetch("/api/admin/branding/logo", { method: "DELETE" });
+    if (resp.ok) {
+      const data = await resp.json();
+      populateBrandingForm(data.appearance);
+      if (window.FISE_BRANDING) await window.FISE_BRANDING.refreshBranding(false);
+      showToast("Custom logo removed.", "");
     }
   });
 

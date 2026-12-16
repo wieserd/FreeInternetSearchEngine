@@ -10,6 +10,9 @@
 - `GET /api/policy/public` — Active public policy flags (`safesearch_locked`, `allowlist_only_mode`, `force_local_only`, `default_search_mode`, `active_provider_label`, `indexed_page_count`)
 - `GET /api/search?q=...&mode=...&limit=...&lang=...` — SafeSearch-enforced search across `hybrid`, `local_only`, or `web_only` with optional result language filter (`any`, `en`, `de`, `es`, `fr`)
 - `GET /api/suggestions?q=...` — SafeSearch-filtered local title suggestions
+- `GET /api/branding` — Public appearance settings (colors, site identity, layout, quick-topic chips)
+- `GET /api/branding/logo` — Uploaded custom PNG/JPEG/WebP organization logo (if configured)
+- `GET /api/branding/custom.css` — Optional admin-defined CSS stylesheet (`text/css`)
 
 ## Admin Endpoints
 
@@ -21,6 +24,8 @@ All `/api/admin/*` routes require the `X-Admin-Token` header matching `SEARCH_EN
 - `POST /api/admin/cache/clear` — Clear cached external search results
 - `GET /api/admin/pages` / `POST /api/admin/pages` / `DELETE /api/admin/pages/{page_id}` — Search, manually add (with SafeSearch check), or delete Local Index pages
 - `POST /api/admin/crawl` / `GET /api/admin/crawl` / `GET /api/admin/crawl/{job_id}` — Launch and monitor background BFS crawl jobs
+- `GET /api/admin/branding` / `PUT /api/admin/branding` / `POST /api/admin/branding/reset` — Read, update, or reset Appearance & Branding settings
+- `POST /api/admin/branding/logo` / `DELETE /api/admin/branding/logo` — Upload (JSON base64 PNG/JPEG/WebP, max 1 MB) or remove custom logo
 
 ---
 

@@ -16,10 +16,12 @@ env/
 .env
 .env.*
 
-# Local SQLite database & WAL files
+# Local SQLite database, uploaded branding assets & custom CSS
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/branding/
+data/custom.css
 *.sqlite
 *.sqlite3
 

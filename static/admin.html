@@ -6,14 +6,16 @@
   <meta name="referrer" content="no-referrer">
   <title>Admin Console — FreeInternetSearchEngine</title>
   <link rel="stylesheet" href="/static/styles.css">
+  <link id="fise-custom-css" rel="stylesheet" href="/api/branding/custom.css">
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="nav.skip_to_main">Skip to main content</a>
 
   <header class="topbar">
     <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true">F</span>
-      <span>FreeInternetSearchEngine Admin</span>
+      <img id="brand-logo" class="brand-logo hidden" alt="">
+      <span id="brand-mark" class="brand-mark" aria-hidden="true">F</span>
+      <span id="brand-name">FreeInternetSearchEngine Admin</span>
     </a>
     <div class="topbar-badges">
       <span class="pill pill-safe" data-i18n="nav.safesearch_short">SafeSearch Locked: ON</span>
@@ -100,6 +102,7 @@
         <button type="button" class="admin-tab" data-tab="policy" data-i18n="admin.tab_policy">SafeSearch &amp; Access Policy</button>
         <button type="button" class="admin-tab" data-tab="providers" data-i18n="admin.tab_providers">Independent Web Index</button>
         <button type="button" class="admin-tab" data-tab="crawler" data-i18n="admin.tab_crawler">Custom Crawler &amp; Local Index</button>
+        <button type="button" class="admin-tab" data-tab="branding" data-i18n="admin.tab_branding">Appearance &amp; Branding</button>
       </div>
 
       <!-- Tab 1: Overview -->
@@ -340,11 +343,176 @@
           </div>
         </div>
       </div>
+
+      <!-- Tab 5: Appearance & Branding -->
+      <div id="tab-branding" class="tab-panel hidden">
+        <div class="card">
+          <h2>Live Preview</h2>
+          <p class="muted">Changes preview below immediately. User Dark Mode and High Contrast accessibility modes always remain protected.</p>
+          <div id="brand-preview-frame" class="preview-frame">
+            <div class="preview-header">
+              <div style="display: flex; align-items: center; gap: 0.55rem; font-weight: 700;">
+                <img id="preview-logo-img" class="brand-logo hidden" alt="">
+                <span id="preview-mark" class="brand-mark" style="width: 28px; height: 28px; font-size: 0.85rem;">F</span>
+                <span id="preview-site-name">FreeInternetSearchEngine</span>
+              </div>
+              <span id="preview-privacy-pill" class="pill">No Ads &bull; No Tracking</span>
+            </div>
+            <div style="text-align: center; padding: 0.5rem 0;">
+              <strong id="preview-hero-title" style="font-size: 1.25rem;">FreeInternetSearchEngine</strong>
+              <p id="preview-hero-subtitle" class="muted" style="margin: 0.35rem 0 0.75rem;"></p>
+              <div id="preview-searchbar" class="preview-searchbar">
+                <span class="muted">Search science, history, math, coding…</span>
+                <span id="preview-search-btn" class="btn btn-sm" style="color: #fff;">Search</span>
+              </div>
+              <div id="preview-quick-topics" class="presets-row" style="justify-content: center; margin-top: 0.5rem;"></div>
+            </div>
+            <div id="preview-result-card" class="result-card" style="margin-top: 0.75rem;">
+              <div id="preview-result-link" style="font-weight: 600;">Sample Search Result Title</div>
+              <div class="muted">Curated Local Index &bull; Open knowledge preview</div>
+            </div>
+          </div>
+        </div>
+
+        <form id="branding-form" class="card">
+          <h2>Theme, Colors &amp; Identity</h2>
+
+          <div class="field">
+            <label>Starter Theme Presets</label>
+            <div id="preset-buttons" class="preset-grid"></div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="brand-primary-color">Primary Accent Color</label>
+              <div class="color-row">
+                <input id="brand-primary-color" type="color" value="#2563eb">
+                <input id="brand-primary-hex" type="text" maxlength="7" value="#2563eb">
+              </div>
+            </div>
+            <div class="field">
+              <label for="brand-bg-color">Page Background Color</label>
+              <div class="color-row">
+                <input id="brand-bg-color" type="color" value="#f6f8fc">
+                <input id="brand-bg-hex" type="text" maxlength="7" value="#f6f8fc">
+              </div>
+            </div>
+            <div class="field">
+              <label for="brand-surface-color">Card Surface Color</label>
+              <div class="color-row">
+                <input id="brand-surface-color" type="color" value="#ffffff">
+                <input id="brand-surface-hex" type="text" maxlength="7" value="#ffffff">
+              </div>
+            </div>
+            <div class="field">
+              <label for="brand-link-color">Result Link Color</label>
+              <div class="color-row">
+                <input id="brand-link-color" type="color" value="#1e40af">
+                <input id="brand-link-hex" type="text" maxlength="7" value="#1e40af">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="brand-site-name">Site Name (Header)</label>
+              <input id="brand-site-name" type="text" maxlength="80" required>
+            </div>
+            <div class="field">
+              <label for="brand-page-title">Browser Tab Title</label>
+              <input id="brand-page-title" type="text" maxlength="140">
+            </div>
+            <div class="field">
+              <label for="brand-hero-title">Home Page Heading</label>
+              <input id="brand-hero-title" type="text" maxlength="120">
+            </div>
+            <div class="field">
+              <label for="brand-mark-text">Fallback Letter Mark (1–3 chars)</label>
+              <input id="brand-mark-text" type="text" maxlength="3">
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="brand-hero-subtitle">Custom Home Subtitle (blank = localized default)</label>
+              <input id="brand-hero-subtitle" type="text" maxlength="400" placeholder="Leave blank for automatic EN/DE/ES/FR default">
+            </div>
+            <div class="field">
+              <label for="brand-footer-text">Custom Footer Text (blank = localized default)</label>
+              <input id="brand-footer-text" type="text" maxlength="200" placeholder="Leave blank for automatic default">
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="brand-corner-style">Corner Roundness</label>
+              <select id="brand-corner-style">
+                <option value="rounded">Rounded (Default)</option>
+                <option value="sharp">Sharp / Classic</option>
+                <option value="pill">Extra Pill / Soft</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="brand-density">Result Density</label>
+              <select id="brand-density">
+                <option value="comfortable">Comfortable</option>
+                <option value="compact">Compact</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input id="brand-show-quick-topics" type="checkbox" checked>
+            <span>Show Quick-Topic Chips on Home Page</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="brand-show-privacy-badges" type="checkbox" checked>
+            <span>Show "No Ads • No Tracking" Pill in Header</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="brand-show-hero-subtitle" type="checkbox" checked>
+            <span>Show Home Subtitle under Heading</span>
+          </label>
+
+          <div class="form-grid" style="margin-top: 0.75rem;">
+            <div class="field">
+              <label for="brand-quick-topics">Home Quick-Topic Chips (one per line, max 12)</label>
+              <textarea id="brand-quick-topics" rows="6"></textarea>
+            </div>
+            <div class="field">
+              <label for="brand-custom-css">Optional Custom CSS (applied cleanly as text/css)</label>
+              <textarea id="brand-custom-css" rows="6" placeholder="/* Example: .result-card { border-width: 2px; } */"></textarea>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; margin-top: 0.5rem;">
+            <button class="btn btn-primary" type="submit" data-i18n="admin.save_branding">Save Appearance</button>
+            <button id="export-theme-btn" class="btn" type="button">Export Theme JSON</button>
+            <button id="import-theme-btn" class="btn" type="button">Import Theme JSON</button>
+            <input id="import-theme-file" type="file" accept="application/json,.json" class="hidden">
+            <button id="reset-branding-btn" class="btn btn-danger" type="button">Reset to Defaults</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <h3>Organization Logo (PNG, JPEG, or WebP &bull; Max 1 MB)</h3>
+          <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+            <img id="brand-logo-thumb" class="logo-preview-thumb hidden" alt="Current uploaded logo">
+            <span id="brand-logo-none" class="muted">No custom logo uploaded (using letter mark).</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+            <input id="brand-logo-file" type="file" accept="image/png,image/jpeg,image/webp">
+            <button id="upload-logo-btn" class="btn btn-primary btn-sm" type="button">Upload Logo</button>
+            <button id="remove-logo-btn" class="btn btn-danger btn-sm hidden" type="button">Remove Logo</button>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
   <script src="/static/i18n.js"></script>
   <script src="/static/a11y.js"></script>
+  <script src="/static/branding.js"></script>
   <script src="/static/admin.js"></script>
 </body>
 </html>
