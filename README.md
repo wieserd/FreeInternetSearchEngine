@@ -10,7 +10,8 @@ FreeInternetSearchEngine is a self-hosted, Google-independent search engine comb
 
 - **Google-Independent Web Search** — Backed by Brave Search API, Mojeek API, self-hosted SearXNG (excluding Google), or zero-key Wikipedia / Simple Wikipedia.
 - **Custom Polite Crawler & Local FTS5 Index** — Crawl approved websites (`robots.txt`-compliant, SSRF-guarded, BM25-ranked) and manage curated pages from the Admin Console.
-- **Server-Locked SafeSearch** — Enforced across queries, URLs, domain allowlists/blocklists, HTML `rating`/`RTA` meta tags, and search results; cannot be disabled by users.
+- **Server-Locked SafeSearch** — Enforced across queries, URLs, domain allowlists/blocklists (preloaded with arXiv, Wikipedia, NASA, OpenStax, Gutenberg, and more), HTML `rating`/`RTA` meta tags, and search results; cannot be disabled by users.
+- **Accessible & Multilingual** — Built-in Light, Dark, and High-Contrast themes, text size scaling, dyslexia-friendly reading mode, keyboard shortcuts, and 4 UI/result languages (`EN`, `DE`, `ES`, `FR`).
 - **Zero Tracking & Zero Ads** — No accounts, no IP logging, no search-history logs, and no external frontend CDNs or fonts.
 
 ## Quick Start

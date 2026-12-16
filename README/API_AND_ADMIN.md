@@ -8,7 +8,7 @@
 - `GET /admin` — Administrator console
 - `GET /api/health` — Health status and indexed page count
 - `GET /api/policy/public` — Active public policy flags (`safesearch_locked`, `allowlist_only_mode`, `force_local_only`, `default_search_mode`, `active_provider_label`, `indexed_page_count`)
-- `GET /api/search?q=...&mode=...&limit=...` — SafeSearch-enforced search across `hybrid`, `local_only`, or `web_only`
+- `GET /api/search?q=...&mode=...&limit=...&lang=...` — SafeSearch-enforced search across `hybrid`, `local_only`, or `web_only` with optional result language filter (`any`, `en`, `de`, `es`, `fr`)
 - `GET /api/suggestions?q=...` — SafeSearch-filtered local title suggestions
 
 ## Admin Endpoints

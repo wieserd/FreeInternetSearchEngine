@@ -14,7 +14,7 @@ from app.db import (
     search_local_index,
     set_cached_search,
 )
-from app.providers import ProviderResponse, get_provider
+from app.providers import ProviderResponse, get_provider, normalize_lang
 from app.safesearch import SafeSearchEngine
 
 
@@ -82,8 +82,10 @@ class SearchService:
         query: str,
         mode: str | None = None,
         limit: int = 20,
+        lang: str = "any",
     ) -> dict:
         clean_query = " ".join(query.strip().split())
+        clean_lang = normalize_lang(lang)
         limit = max(1, min(50, int(limit)))
 
         with get_connection(self.db_path) as conn:
@@ -109,6 +111,7 @@ class SearchService:
             return {
                 "query": "",
                 "mode": effective_mode,
+                "lang": clean_lang,
                 "safesearch_enforced": True,
                 "allowlist_only_mode": allowlist_only,
                 "force_local_only": force_local_only,
@@ -135,6 +138,7 @@ class SearchService:
             return {
                 "query": clean_query,
                 "mode": effective_mode,
+                "lang": clean_lang,
                 "safesearch_enforced": True,
                 "allowlist_only_mode": allowlist_only,
                 "force_local_only": force_local_only,
@@ -173,7 +177,7 @@ class SearchService:
                 provider_message = "External web search is disabled by the administrator."
             else:
                 ttl = int(policy.get("cache_ttl_seconds", 3600))
-                cache_key = f"{provider.name}:{clean_query.lower()}"
+                cache_key = f"{provider.name}:{clean_lang}:{clean_query.lower()}"
                 raw_web: list[dict] | None = None
 
                 with get_connection(self.db_path) as conn:
@@ -184,7 +188,9 @@ class SearchService:
                         provider_status = "ok"
 
                 if raw_web is None:
-                    resp: ProviderResponse = await provider.search(clean_query, limit=limit)
+                    resp: ProviderResponse = await provider.search(
+                        clean_query, limit=limit, lang=clean_lang
+                    )
                     provider_status = resp.status
                     provider_message = resp.message
                     raw_web = resp.results
@@ -207,6 +213,7 @@ class SearchService:
         return {
             "query": clean_query,
             "mode": effective_mode,
+            "lang": clean_lang,
             "safesearch_enforced": True,
             "allowlist_only_mode": allowlist_only,
             "force_local_only": force_local_only,

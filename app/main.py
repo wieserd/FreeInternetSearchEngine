@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.config import AppSettings, PROVIDER_LABELS
+from app.config import AppSettings, PROVIDER_LABELS, SUPPORTED_LANGUAGES
 from app.crawler import WebCrawler, is_safe_crawl_target, normalize_crawl_url
 from app.db import (
     clear_search_cache,
@@ -160,6 +160,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
             "active_provider": provider_key,
             "active_provider_label": PROVIDER_LABELS.get(provider_key, provider_key),
             "indexed_page_count": pages_count,
+            "supported_languages": SUPPORTED_LANGUAGES,
         }
 
     @app.get("/api/search")
@@ -167,9 +168,12 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         q: str = Query(default="", max_length=300),
         mode: str | None = Query(default=None),
         limit: int = Query(default=20, ge=1, le=50),
+        lang: str = Query(default="any", max_length=10),
     ):
         # Any client-supplied safesearch parameter is ignored; SafeSearch is server-locked.
-        return await app.state.search_service.search(query=q, mode=mode, limit=limit)
+        return await app.state.search_service.search(
+            query=q, mode=mode, limit=limit, lang=lang
+        )
 
     @app.get("/api/suggestions")
     async def suggestions(q: str = Query(default="", max_length=120)):

@@ -8,25 +8,76 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content" data-i18n="nav.skip_to_main">Skip to main content</a>
+
   <header class="topbar">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true">F</span>
       <span>FreeInternetSearchEngine</span>
     </a>
     <div class="topbar-badges">
-      <span class="pill pill-safe" title="SafeSearch is locked strictly at the server">
+      <span class="pill pill-safe" data-i18n="nav.safesearch_locked" data-i18n-title="nav.safesearch_title" title="SafeSearch is locked strictly at the server">
         SafeSearch: Strictly Enforced
       </span>
-      <span class="pill">No Ads &bull; No Tracking</span>
+      <span class="pill" data-i18n="nav.no_tracking">No Ads &bull; No Tracking</span>
       <span id="provider-pill" class="pill pill-info">Index: Loading…</span>
-      <a class="admin-link" href="/admin">Admin Console</a>
+
+      <div class="a11y-wrap">
+        <button id="a11y-toggle-btn" class="admin-link" type="button" aria-expanded="false" aria-controls="a11y-popover" data-i18n="a11y.button">
+          Accessibility &amp; Language
+        </button>
+        <div id="a11y-popover" class="a11y-popover hidden" role="dialog" aria-label="Accessibility and Language">
+          <h3 data-i18n="a11y.title">Accessibility &amp; Language</h3>
+
+          <div class="a11y-group">
+            <span class="a11y-group-label" data-i18n="a11y.theme_label">Display Theme</span>
+            <div class="a11y-btn-row">
+              <button type="button" class="a11y-opt" data-a11y-theme="light" data-i18n="a11y.theme_light">Light</button>
+              <button type="button" class="a11y-opt" data-a11y-theme="dark" data-i18n="a11y.theme_dark">Dark</button>
+              <button type="button" class="a11y-opt" data-a11y-theme="high-contrast" data-i18n="a11y.theme_high_contrast">High Contrast</button>
+            </div>
+          </div>
+
+          <div class="a11y-group">
+            <span class="a11y-group-label" data-i18n="a11y.text_size_label">Text Size</span>
+            <div class="a11y-btn-row">
+              <button type="button" class="a11y-opt" data-a11y-size="normal" data-i18n="a11y.size_normal">Normal</button>
+              <button type="button" class="a11y-opt" data-a11y-size="large" data-i18n="a11y.size_large">Large</button>
+              <button type="button" class="a11y-opt" data-a11y-size="xlarge" data-i18n="a11y.size_xlarge">XL</button>
+            </div>
+          </div>
+
+          <div class="a11y-group">
+            <label class="checkbox-row" style="margin: 0; font-size: 0.84rem;">
+              <input id="a11y-dyslexia-toggle" type="checkbox">
+              <span data-i18n="a11y.dyslexia_label">Dyslexia-friendly reading mode (wider spacing &amp; line height)</span>
+            </label>
+          </div>
+
+          <div class="a11y-group">
+            <label class="a11y-group-label" for="a11y-ui-lang" data-i18n="a11y.ui_lang_label">Interface Language</label>
+            <select id="a11y-ui-lang" class="lang-select" style="width: 100%; border-radius: 8px;">
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+            </select>
+          </div>
+
+          <div class="a11y-footer">
+            <button id="a11y-reset-btn" class="btn btn-sm" type="button" data-i18n="a11y.reset">Reset Defaults</button>
+          </div>
+        </div>
+      </div>
+
+      <a class="admin-link" href="/admin" data-i18n="nav.admin_console">Admin Console</a>
     </div>
   </header>
 
-  <main class="main-wrap">
+  <main id="main-content" class="main-wrap">
     <section id="hero" class="hero">
-      <h1>FreeInternetSearchEngine</h1>
-      <p class="hero-subtitle">
+      <h1 data-i18n="hero.title">FreeInternetSearchEngine</h1>
+      <p class="hero-subtitle" data-i18n="hero.subtitle">
         A free web search for schools, organizations, etc. Search your curated local index alongside independent web sources—with zero Google dependency and strict SafeSearch protection.
       </p>
 
@@ -38,26 +89,36 @@
             type="search"
             name="q"
             placeholder="Search science, history, math, coding, or web topics…"
+            data-i18n-placeholder="search.placeholder"
             aria-label="Search query"
+            aria-autocomplete="list"
+            aria-controls="suggestions-list"
             required
           >
-          <button class="search-btn" type="submit">Search</button>
+          <button class="search-btn" type="submit" data-i18n="search.button">Search</button>
         </form>
         <div id="suggestions-list" class="suggestions-list hidden" role="listbox"></div>
       </div>
 
       <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Search sources">
-        <button type="button" class="mode-tab active" data-mode="hybrid">All Sources (Hybrid)</button>
-        <button type="button" class="mode-tab" data-mode="local_only">Local Index</button>
-        <button type="button" class="mode-tab" data-mode="web_only">Independent Web</button>
+        <button type="button" class="mode-tab active" data-mode="hybrid" data-i18n="mode.hybrid">All Sources (Hybrid)</button>
+        <button type="button" class="mode-tab" data-mode="local_only" data-i18n="mode.local_only">Local Index</button>
+        <button type="button" class="mode-tab" data-mode="web_only" data-i18n="mode.web_only">Independent Web</button>
+        <select id="result-lang-select" class="lang-select" aria-label="Result Language">
+          <option value="any" data-i18n="lang.any">All Languages</option>
+          <option value="en" data-i18n="lang.en">English</option>
+          <option value="de" data-i18n="lang.de">Deutsch</option>
+          <option value="es" data-i18n="lang.es">Español</option>
+          <option value="fr" data-i18n="lang.fr">Français</option>
+        </select>
       </div>
 
-      <div class="quick-topics" aria-label="Sample educational searches">
+      <div class="quick-topics" aria-label="Sample searches">
         <button type="button" class="topic-chip" data-query="Photosynthesis">Photosynthesis</button>
+        <button type="button" class="topic-chip" data-query="arXiv">arXiv</button>
         <button type="button" class="topic-chip" data-query="Solar System">Solar System</button>
         <button type="button" class="topic-chip" data-query="Pythagorean Theorem">Pythagorean Theorem</button>
         <button type="button" class="topic-chip" data-query="How the Internet Works">How the Internet Works</button>
-        <button type="button" class="topic-chip" data-query="The Renaissance">The Renaissance</button>
       </div>
     </section>
 
@@ -69,10 +130,12 @@
   </main>
 
   <footer class="footer">
-    <span>FreeInternetSearchEngine &bull; A free web search for schools, organizations, etc.</span>
-    <span id="footer-index-count">Curated index ready</span>
+    <span data-i18n="footer.tagline">FreeInternetSearchEngine &bull; A free web search for schools, organizations, etc.</span>
+    <span id="footer-index-count" data-i18n="footer.ready">Curated index ready</span>
   </footer>
 
+  <script src="/static/i18n.js"></script>
+  <script src="/static/a11y.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

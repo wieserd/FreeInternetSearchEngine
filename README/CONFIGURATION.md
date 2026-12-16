@@ -20,12 +20,16 @@ FreeInternetSearchEngine never depends on Google Search. You can switch provider
 
 | Provider | Key / URL Required | SafeSearch Parameter | Notes |
 |---|---|---|---|
-| **Wikipedia (EN)** | None | Built-in editorial scope | Default when no API keys are set |
+| **Wikipedia** | None | Built-in editorial scope | Default when no API keys are set; routes to `{lang}.wikipedia.org` when a language filter is selected |
 | **Simple Wikipedia** | None | Built-in editorial scope | Easy-to-read summaries |
-| **Brave Search API** | `BRAVE_API_KEY` | `safesearch=strict` | Independent full-web index |
+| **Brave Search API** | `BRAVE_API_KEY` | `safesearch=strict` | Independent full-web index (`search_lang` supported) |
 | **Mojeek API** | `MOJEEK_API_KEY` | `safe=1` | Independent crawler & index |
 | **Self-Hosted SearXNG** | `SEARXNG_URL` | `safesearch=2` | Queries `brave,mojeek,duckduckgo,wikipedia,qwant` (excludes Google) |
 | **Disabled (`none`)** | None | N/A | Searches the **Local Index** only |
+
+## Default Approved Allowlist Domains
+
+When **Allowlist-Only Mode** is enabled, `app/config.py` ships with 50+ curated open-knowledge domains across research (`arxiv.org`, `pubmed.ncbi.nlm.nih.gov`, `doaj.org`, `plos.org`, `biorxiv.org`, `semanticscholar.org`, `openalex.org`), reference (`wikipedia.org`, `simple.wikipedia.org`, `britannica.com`, `plato.stanford.edu`, `wolframalpha.com`), textbooks & libraries (`khanacademy.org`, `openstax.org`, `mit.edu`, `gutenberg.org`, `openlibrary.org`, `archive.org`), science & data (`nasa.gov`, `esa.int`, `noaa.gov`, `cern.ch`, `ourworldindata.org`), coding (`developer.mozilla.org`, `docs.python.org`, `code.org`), and history/civics (`loc.gov`, `archives.gov`, `unesco.org`). Admins can customize this list in `/admin`.
 
 ## Query Caching
 

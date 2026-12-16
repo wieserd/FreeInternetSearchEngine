@@ -7,6 +7,7 @@
   const suggestionsBox = document.getElementById("suggestions-list");
   const modeTabsContainer = document.getElementById("mode-tabs");
   const modeButtons = Array.from(document.querySelectorAll(".mode-tab"));
+  const resultLangSelect = document.getElementById("result-lang-select");
   const topicChips = Array.from(document.querySelectorAll(".topic-chip"));
   const resultsSection = document.getElementById("results-section");
   const statusBanner = document.getElementById("status-banner");
@@ -16,8 +17,19 @@
   const footerCount = document.getElementById("footer-index-count");
 
   let activeMode = "hybrid";
+  let activeLang = "any";
   let forceLocalOnly = false;
   let suggestTimer = null;
+  let activeSuggestionIdx = -1;
+  let lastPolicyData = null;
+  let lastSearchData = null;
+
+  function t(key, vars) {
+    if (window.FISE_I18N) {
+      return window.FISE_I18N.t(key, vars);
+    }
+    return key;
+  }
 
   function escapeHtml(text) {
     const div = document.createElement("div");
@@ -45,7 +57,25 @@
       } else {
         btn.classList.remove("hidden");
       }
-      btn.classList.toggle("active", mode === activeMode);
+      const isActive = mode === activeMode;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+    });
+  }
+
+  function renderPolicyIndicators(data) {
+    if (!data) {
+      providerPill.textContent = t("pill.ready");
+      return;
+    }
+    const modeBadge = data.allowlist_only_mode
+      ? t("pill.allowlist")
+      : data.active_provider_label;
+    providerPill.textContent = forceLocalOnly
+      ? t("pill.local_only")
+      : t("pill.web", { label: modeBadge });
+    footerCount.textContent = t("footer.curated_count", {
+      count: data.indexed_page_count,
     });
   }
 
@@ -54,6 +84,7 @@
       const resp = await fetch("/api/policy/public");
       if (!resp.ok) return;
       const data = await resp.json();
+      lastPolicyData = data;
       forceLocalOnly = Boolean(data.force_local_only);
       if (forceLocalOnly) {
         activeMode = "local_only";
@@ -61,16 +92,10 @@
         activeMode = data.default_search_mode;
       }
 
-      const modeBadge = data.allowlist_only_mode
-        ? "Allowlist Only"
-        : data.active_provider_label;
-      providerPill.textContent = forceLocalOnly
-        ? "Mode: Local Index Only"
-        : `Web: ${modeBadge}`;
-      footerCount.textContent = `${data.indexed_page_count} curated pages in Local Index`;
+      renderPolicyIndicators(data);
       updateModeButtons();
     } catch (_err) {
-      providerPill.textContent = "Index Ready";
+      providerPill.textContent = t("pill.ready");
     }
   }
 
@@ -85,16 +110,19 @@
     statusBanner.textContent = message;
   }
 
+  function hideSuggestions() {
+    suggestionsBox.classList.add("hidden");
+    activeSuggestionIdx = -1;
+  }
+
   function renderResults(data) {
+    lastSearchData = data;
     hero.classList.add("compact");
     resultsSection.classList.remove("hidden");
-    suggestionsBox.classList.add("hidden");
+    hideSuggestions();
 
     if (data.blocked) {
-      showBanner(
-        data.blocked_reason || "This search was blocked by SafeSearch policy.",
-        "blocked"
-      );
+      showBanner(data.blocked_reason || t("results.blocked"), "blocked");
       resultsMeta.textContent = "";
       resultsList.innerHTML = "";
       return;
@@ -102,26 +130,31 @@
 
     if (data.provider_status === "unconfigured" || data.provider_status === "error") {
       showBanner(
-        `${data.provider_message} Showing available Local Index results.`,
+        t("results.provider_fallback", { msg: data.provider_message }),
         "warn"
       );
     } else if (data.filtered_count > 0) {
-      showBanner(
-        `SafeSearch filtered ${data.filtered_count} result(s) that did not meet policy.`,
-        ""
-      );
+      showBanner(t("results.filtered", { count: data.filtered_count }), "");
     } else {
       showBanner("", "");
     }
 
-    const cacheLabel = data.cached ? " • Cached" : "";
-    const allowLabel = data.allowlist_only_mode ? " • Allowlist Active" : "";
-    resultsMeta.textContent = `${data.total} result(s) for "${data.query}" • Mode: ${data.mode.replace("_", " ")}${cacheLabel}${allowLabel}`;
+    const cacheLabel = data.cached ? t("results.cached") : "";
+    const allowLabel = data.allowlist_only_mode ? t("results.allowlist") : "";
+    const modeLabel = t(`mode.${data.mode}`);
+    resultsMeta.textContent =
+      t("results.summary", {
+        total: data.total,
+        query: data.query,
+        mode: modeLabel,
+      }) +
+      cacheLabel +
+      allowLabel;
 
     if (!data.results || data.results.length === 0) {
       resultsList.innerHTML = `
         <div class="result-card">
-          <p class="result-snippet">No safe results matched <strong>${escapeHtml(data.query)}</strong>. Try broader keywords or crawl additional educational sites in the Admin Console.</p>
+          <p class="result-snippet">${escapeHtml(t("results.empty", { query: data.query }))}</p>
         </div>
       `;
       return;
@@ -162,31 +195,35 @@
     input.value = clean;
 
     if (pushUrl) {
-      const nextUrl = `/?q=${encodeURIComponent(clean)}&mode=${encodeURIComponent(activeMode)}`;
-      window.history.pushState({ q: clean, mode: activeMode }, "", nextUrl);
+      const nextUrl = `/?q=${encodeURIComponent(clean)}&mode=${encodeURIComponent(activeMode)}&lang=${encodeURIComponent(activeLang)}`;
+      window.history.pushState(
+        { q: clean, mode: activeMode, lang: activeLang },
+        "",
+        nextUrl
+      );
     }
 
-    resultsMeta.textContent = "Searching…";
+    resultsMeta.textContent = t("results.searching");
     hero.classList.add("compact");
     resultsSection.classList.remove("hidden");
 
     try {
-      const url = `/api/search?q=${encodeURIComponent(clean)}&mode=${encodeURIComponent(activeMode)}`;
+      const url = `/api/search?q=${encodeURIComponent(clean)}&mode=${encodeURIComponent(activeMode)}&lang=${encodeURIComponent(activeLang)}`;
       const resp = await fetch(url);
       if (!resp.ok) {
-        showBanner("Search request failed. Please try again.", "warn");
+        showBanner(t("results.request_failed"), "warn");
         return;
       }
       const data = await resp.json();
       renderResults(data);
     } catch (_err) {
-      showBanner("Unable to reach the FreeInternetSearchEngine server.", "warn");
+      showBanner(t("results.server_error"), "warn");
     }
   }
 
   async function fetchSuggestions(prefix) {
     if (prefix.trim().length < 2) {
-      suggestionsBox.classList.add("hidden");
+      hideSuggestions();
       return;
     }
     try {
@@ -195,19 +232,28 @@
       const data = await resp.json();
       const items = data.suggestions || [];
       if (items.length === 0) {
-        suggestionsBox.classList.add("hidden");
+        hideSuggestions();
         return;
       }
+      activeSuggestionIdx = -1;
       suggestionsBox.innerHTML = items
         .map(
           (title) =>
-            `<button type="button" class="suggestion-item" data-title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+            `<button type="button" role="option" aria-selected="false" class="suggestion-item" data-title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
         )
         .join("");
       suggestionsBox.classList.remove("hidden");
     } catch (_err) {
-      suggestionsBox.classList.add("hidden");
+      hideSuggestions();
     }
+  }
+
+  function updateSuggestionHighlight(items) {
+    items.forEach((el, idx) => {
+      const isSelected = idx === activeSuggestionIdx;
+      el.classList.toggle("active", isSelected);
+      el.setAttribute("aria-selected", String(isSelected));
+    });
   }
 
   form.addEventListener("submit", (event) => {
@@ -220,18 +266,50 @@
     suggestTimer = setTimeout(() => fetchSuggestions(input.value), 160);
   });
 
+  input.addEventListener("keydown", (event) => {
+    if (suggestionsBox.classList.contains("hidden")) return;
+    const items = Array.from(suggestionsBox.querySelectorAll(".suggestion-item"));
+    if (!items.length) return;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeSuggestionIdx = (activeSuggestionIdx + 1) % items.length;
+      updateSuggestionHighlight(items);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeSuggestionIdx = (activeSuggestionIdx - 1 + items.length) % items.length;
+      updateSuggestionHighlight(items);
+    } else if (event.key === "Enter" && activeSuggestionIdx >= 0) {
+      event.preventDefault();
+      const selected = items[activeSuggestionIdx];
+      hideSuggestions();
+      executeSearch(selected.dataset.title || "");
+    } else if (event.key === "Escape") {
+      hideSuggestions();
+    }
+  });
+
   suggestionsBox.addEventListener("click", (event) => {
     const btn = event.target.closest(".suggestion-item");
     if (!btn) return;
     const title = btn.dataset.title || "";
-    suggestionsBox.classList.add("hidden");
+    hideSuggestions();
     executeSearch(title);
   });
 
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".search-box-wrap")) {
-      suggestionsBox.classList.add("hidden");
+      hideSuggestions();
     }
+  });
+
+  // Keyboard shortcut: '/' focuses search bar when not typing in a field
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    event.preventDefault();
+    input.focus();
   });
 
   modeTabsContainer.addEventListener("click", (event) => {
@@ -244,19 +322,40 @@
     }
   });
 
+  if (resultLangSelect) {
+    resultLangSelect.addEventListener("change", () => {
+      activeLang = resultLangSelect.value || "any";
+      if (input.value.trim()) {
+        executeSearch(input.value);
+      }
+    });
+  }
+
   topicChips.forEach((chip) => {
     chip.addEventListener("click", () => {
       executeSearch(chip.dataset.query || "");
     });
   });
 
+  document.addEventListener("fise:lang-change", () => {
+    renderPolicyIndicators(lastPolicyData);
+    if (lastSearchData) {
+      renderResults(lastSearchData);
+    }
+  });
+
   window.addEventListener("popstate", () => {
     const params = new URLSearchParams(window.location.search);
     const q = params.get("q") || "";
     const m = params.get("mode");
+    const lang = params.get("lang");
     if (m && ["hybrid", "local_only", "web_only"].includes(m) && !forceLocalOnly) {
       activeMode = m;
       updateModeButtons();
+    }
+    if (lang && ["any", "en", "de", "es", "fr"].includes(lang)) {
+      activeLang = lang;
+      if (resultLangSelect) resultLangSelect.value = lang;
     }
     if (q) {
       executeSearch(q, false);
@@ -272,6 +371,7 @@
     const params = new URLSearchParams(window.location.search);
     const initialQ = params.get("q");
     const initialMode = params.get("mode");
+    const initialLang = params.get("lang");
     if (
       initialMode &&
       ["hybrid", "local_only", "web_only"].includes(initialMode) &&
@@ -279,6 +379,10 @@
     ) {
       activeMode = initialMode;
       updateModeButtons();
+    }
+    if (initialLang && ["any", "en", "de", "es", "fr"].includes(initialLang)) {
+      activeLang = initialLang;
+      if (resultLangSelect) resultLangSelect.value = initialLang;
     }
     if (initialQ) {
       executeSearch(initialQ, false);

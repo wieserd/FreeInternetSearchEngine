@@ -29,17 +29,26 @@ def test_default_admin_pin_is_neutral(tmp_path):
 
 def test_pages_and_public_endpoints(tmp_path):
     with _make_test_client(tmp_path) as client:
-        assert client.get("/").status_code == 200
-        assert client.get("/admin").status_code == 200
+        root_html = client.get("/")
+        admin_html = client.get("/admin")
+        assert root_html.status_code == 200
+        assert admin_html.status_code == 200
+        assert "a11y-popover" in root_html.text
+        assert "result-lang-select" in root_html.text
+        assert "a11y-popover" in admin_html.text
+
+        assert client.get("/static/i18n.js").status_code == 200
+        assert client.get("/static/a11y.js").status_code == 200
 
         health = client.get("/api/health").json()
         assert health["status"] == "ok"
-        assert health["indexed_pages"] >= 16
+        assert health["indexed_pages"] >= 22
 
         policy = client.get("/api/policy/public").json()
         assert policy["safesearch_locked"] is True
+        assert "de" in policy["supported_languages"]
 
-        # Local seeded search works and ignores safesearch=off
+        # Local seeded search works for both photosynthesis and newly seeded arXiv
         res = client.get("/api/search?q=photosynthesis&mode=local_only&safesearch=off")
         assert res.status_code == 200
         payload = res.json()
@@ -47,6 +56,10 @@ def test_pages_and_public_endpoints(tmp_path):
         assert payload["blocked"] is False
         assert payload["total"] >= 1
         assert payload["results"][0]["source_label"] == "Local Index"
+
+        arxiv_res = client.get("/api/search?q=arXiv&mode=local_only").json()
+        assert arxiv_res["total"] >= 1
+        assert any("arxiv.org" in item["domain"] for item in arxiv_res["results"])
 
         # Suggestions endpoint returns matching local titles
         sug = client.get("/api/suggestions?q=Photo").json()
@@ -72,12 +85,17 @@ def test_unsafe_query_blocked_and_stat_incremented(tmp_path):
 def test_hybrid_search_dedup_cache_and_result_filtering(tmp_path, monkeypatch):
     call_counter = {"count": 0}
 
+    seen_langs: list[str] = []
+
     class FakeBraveProvider:
         name = "brave"
         label = "Brave Search"
 
-        async def search(self, query: str, limit: int = 10) -> ProviderResponse:
+        async def search(
+            self, query: str, limit: int = 10, lang: str = "any"
+        ) -> ProviderResponse:
             call_counter["count"] += 1
+            seen_langs.append(lang)
             return ProviderResponse(
                 provider="brave",
                 provider_label="Brave Search",
@@ -145,6 +163,14 @@ def test_hybrid_search_dedup_cache_and_result_filtering(tmp_path, monkeypatch):
         r2 = client.get("/api/search?q=photosynthesis&mode=hybrid").json()
         assert call_counter["count"] == 1
         assert r2["cached"] is True
+        assert r2["lang"] == "any"
+
+        # Different result language bypasses 'any' cache and forwards lang='de'
+        r3 = client.get("/api/search?q=photosynthesis&mode=hybrid&lang=de").json()
+        assert call_counter["count"] == 2
+        assert r3["cached"] is False
+        assert r3["lang"] == "de"
+        assert seen_langs == ["any", "de"]
 
 
 def test_admin_auth_policy_updates_and_page_crud(tmp_path):
@@ -212,3 +238,62 @@ def test_admin_auth_policy_updates_and_page_crud(tmp_path):
         # Clear cache
         clear_resp = client.post("/api/admin/cache/clear", headers=headers)
         assert clear_resp.status_code == 200
+
+
+def test_provider_language_routing(monkeypatch):
+    import asyncio
+    import httpx
+    from app.providers import BraveSearchProvider, SearXNGProvider, WikipediaProvider
+
+    captured: list[tuple[str, dict]] = []
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None, headers=None):
+            captured.append((str(url), dict(params or {})))
+            if "wikipedia.org" in str(url):
+                return httpx.Response(
+                    200,
+                    json={"query": {"search": [{"title": "Photosynthese", "snippet": "Test"}]}},
+                    request=httpx.Request("GET", url),
+                )
+            if "brave.com" in str(url):
+                return httpx.Response(
+                    200,
+                    json={"web": {"results": []}},
+                    request=httpx.Request("GET", url),
+                )
+            return httpx.Response(
+                200,
+                json={"results": []},
+                request=httpx.Request("GET", url),
+            )
+
+    monkeypatch.setattr("app.providers.httpx.AsyncClient", DummyClient)
+
+    async def run_all():
+        wiki_de = await WikipediaProvider().search("Photosynthese", limit=3, lang="de")
+        brave_fr = await BraveSearchProvider("key").search("photosynthese", limit=3, lang="fr")
+        searx_es = await SearXNGProvider("https://searx.example").search(
+            "fotosintesis", limit=3, lang="es"
+        )
+        return wiki_de, brave_fr, searx_es
+
+    wiki_de, brave_fr, searx_es = asyncio.run(run_all())
+    assert wiki_de.status == "ok"
+    assert wiki_de.results[0]["domain"] == "de.wikipedia.org"
+    assert captured[0][0] == "https://de.wikipedia.org/w/api.php"
+    assert captured[1][1]["search_lang"] == "fr"
+    assert captured[1][1]["safesearch"] == "strict"
+    assert captured[2][1]["language"] == "es"
+    assert captured[2][1]["safesearch"] == "2"
+    assert brave_fr.status == "ok"
+    assert searx_es.status == "ok"

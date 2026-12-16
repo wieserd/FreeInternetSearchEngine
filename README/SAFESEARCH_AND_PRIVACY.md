@@ -19,6 +19,16 @@ Filtering runs across four layers:
 - **Aggregate Counters Only**: Only `total_searches`, `blocked_searches`, and `cache_hits` integer counters are stored in SQLite.
 - **Zero External Frontend Requests**: All HTML, CSS, and JavaScript assets are served locally from `static/` with `<meta name="referrer" content="no-referrer">` and no third-party fonts or CDNs.
 
+## Accessibility & Localization
+
+Both the Search UI (`/`) and Admin Console (`/admin`) include a zero-tracking **Accessibility & Language** toolbar persisted only in browser `localStorage`:
+
+- **Display Themes**: Light, Dark, and High Contrast (WCAG AAA borders, yellow focus rings, and underlined links).
+- **Text Size Scaling**: Normal (`100%`), Large (`115%`), and Extra Large (`130%`).
+- **Dyslexia-Friendly Reading Mode**: Wider letter/word spacing, `1.85` line height, `68ch` reading measure, warm low-glare background in light mode, and locally installed OpenDyslexic/Atkinson Hyperlegible/Verdana font fallback.
+- **Keyboard Navigation**: Skip-to-main-content link, `/` shortcut to focus the search bar, and `ArrowUp`/`ArrowDown`/`Enter`/`Escape` suggestion navigation.
+- **Localization**: Full UI translation and result language filtering (`?lang=any|en|de|es|fr`) for English, German, Spanish, and French.
+
 ---
 
 [← Back to README](../README.md)

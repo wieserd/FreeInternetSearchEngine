@@ -233,6 +233,84 @@ SEED_PAGES: list[dict[str, str]] = [
             "and human nature."
         ),
     },
+    {
+        "url": "https://arxiv.org/help/general",
+        "title": "arXiv Open-Access Research Preprints (Physics, Math & CS)",
+        "category": "Research",
+        "description": "Free open-access archive of scholarly preprints across physics, mathematics, computer science, quantitative biology, and statistics.",
+        "headings": "Subject archives; Peer-reviewed preprints; Open science access",
+        "body": (
+            "arXiv is a free distribution service and open-access archive containing more than two million scholarly "
+            "articles in physics, mathematics, computer science, quantitative biology, quantitative finance, statistics, "
+            "electrical engineering, and economics. Researchers, educators, and students use arXiv to read cutting-edge "
+            "preprints, study mathematical proofs, and follow advances in machine learning and astrophysics."
+        ),
+    },
+    {
+        "url": "https://plato.stanford.edu/entries/logic-classical/",
+        "title": "Classical Logic and Critical Reasoning (Stanford Encyclopedia)",
+        "category": "Philosophy",
+        "description": "Peer-reviewed reference on propositional logic, predicate calculus, deductive validity, and formal reasoning.",
+        "headings": "Deductive validity; Propositional connectives; Quantifiers; Soundness and completeness",
+        "body": (
+            "The Stanford Encyclopedia of Philosophy provides peer-reviewed articles maintained by scholars worldwide. "
+            "Classical logic studies deductive validity, truth-functional connectives such as conjunction, disjunction, "
+            "and implication, as well as universal and existential quantifiers in first-order predicate logic. These "
+            "tools form the foundation of mathematical proof and computer science verification."
+        ),
+    },
+    {
+        "url": "https://www.gutenberg.org/about/",
+        "title": "Project Gutenberg — Free Public-Domain eBooks & Literature",
+        "category": "Literature",
+        "description": "Library of over 70,000 free public-domain classic books, historical texts, and educational literature.",
+        "headings": "Public domain collection; Plain-text and EPUB formats; Classic works",
+        "body": (
+            "Project Gutenberg is a volunteer-driven digital library offering tens of thousands of free eBooks whose "
+            "copyright has expired. Students and readers can access classic novels, philosophy, poetry, and historical "
+            "primary sources by authors such as Jane Austen, Charles Dickens, Mary Shelley, Plato, and Jules Verne "
+            "without cost or registration."
+        ),
+    },
+    {
+        "url": "https://www.esa.int/Science_Exploration/Space_Science",
+        "title": "European Space Agency — Space Science & Exploration",
+        "category": "Astronomy",
+        "description": "Missions studying exoplanets, solar physics, cosmology, and Earth observation led by the European Space Agency.",
+        "headings": "Gaia star mapping; Euclid dark universe; James Webb collaboration; Earth observation",
+        "body": (
+            "The European Space Agency (ESA) coordinates international space exploration, planetary science, and "
+            "astrophysics missions. Flagship programs include the Gaia mission mapping more than a billion stars in the "
+            "Milky Way, the Euclid space telescope investigating dark matter and dark energy, and Earth-observing "
+            "Copernicus satellites monitoring climate, oceans, and glaciers."
+        ),
+    },
+    {
+        "url": "https://ourworldindata.org/co2-and-greenhouse-gas-emissions",
+        "title": "Global Data & Climate Statistics (Our World in Data)",
+        "category": "Earth Science",
+        "description": "Open empirical data and interactive research on CO2 emissions, renewable energy, literacy, and global health.",
+        "headings": "CO2 emissions by sector; Energy transition; Open datasets; Historical trends",
+        "body": (
+            "Our World in Data publishes open-access research and empirical datasets covering climate change, energy "
+            "systems, global health, literacy, and population trends. Analyzing historical carbon dioxide emissions, "
+            "per-capita energy consumption, and solar and wind adoption helps learners evaluate environmental challenges "
+            "using transparent scientific evidence."
+        ),
+    },
+    {
+        "url": "https://docs.python.org/3/tutorial/",
+        "title": "Python Programming Tutorial & Standard Library",
+        "category": "Computer Science",
+        "description": "Official Python 3 tutorial introducing variables, control flow, functions, data structures, and modules.",
+        "headings": "Control flow; Lists and dictionaries; Functions and modules; Standard library",
+        "body": (
+            "Python is a readable, general-purpose programming language widely taught in introductory computer science "
+            "and used in data science and web engineering. The official Python documentation covers lists, tuples, "
+            "dictionaries, list comprehensions, functions, classes, file input/output, and built-in standard library "
+            "modules such as math, json, sqlite3, and pathlib."
+        ),
+    },
 ]
 
 

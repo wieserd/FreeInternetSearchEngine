@@ -8,32 +8,83 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content" data-i18n="nav.skip_to_main">Skip to main content</a>
+
   <header class="topbar">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true">F</span>
       <span>FreeInternetSearchEngine Admin</span>
     </a>
     <div class="topbar-badges">
-      <span class="pill pill-safe">SafeSearch Locked: ON</span>
-      <a class="admin-link" href="/">Back to Search</a>
-      <button id="logout-btn" class="btn btn-sm hidden" type="button">Lock Console</button>
+      <span class="pill pill-safe" data-i18n="nav.safesearch_short">SafeSearch Locked: ON</span>
+
+      <div class="a11y-wrap">
+        <button id="a11y-toggle-btn" class="admin-link" type="button" aria-expanded="false" aria-controls="a11y-popover" data-i18n="a11y.button">
+          Accessibility &amp; Language
+        </button>
+        <div id="a11y-popover" class="a11y-popover hidden" role="dialog" aria-label="Accessibility and Language">
+          <h3 data-i18n="a11y.title">Accessibility &amp; Language</h3>
+
+          <div class="a11y-group">
+            <span class="a11y-group-label" data-i18n="a11y.theme_label">Display Theme</span>
+            <div class="a11y-btn-row">
+              <button type="button" class="a11y-opt" data-a11y-theme="light" data-i18n="a11y.theme_light">Light</button>
+              <button type="button" class="a11y-opt" data-a11y-theme="dark" data-i18n="a11y.theme_dark">Dark</button>
+              <button type="button" class="a11y-opt" data-a11y-theme="high-contrast" data-i18n="a11y.theme_high_contrast">High Contrast</button>
+            </div>
+          </div>
+
+          <div class="a11y-group">
+            <span class="a11y-group-label" data-i18n="a11y.text_size_label">Text Size</span>
+            <div class="a11y-btn-row">
+              <button type="button" class="a11y-opt" data-a11y-size="normal" data-i18n="a11y.size_normal">Normal</button>
+              <button type="button" class="a11y-opt" data-a11y-size="large" data-i18n="a11y.size_large">Large</button>
+              <button type="button" class="a11y-opt" data-a11y-size="xlarge" data-i18n="a11y.size_xlarge">XL</button>
+            </div>
+          </div>
+
+          <div class="a11y-group">
+            <label class="checkbox-row" style="margin: 0; font-size: 0.84rem;">
+              <input id="a11y-dyslexia-toggle" type="checkbox">
+              <span data-i18n="a11y.dyslexia_label">Dyslexia-friendly reading mode (wider spacing &amp; line height)</span>
+            </label>
+          </div>
+
+          <div class="a11y-group">
+            <label class="a11y-group-label" for="a11y-ui-lang" data-i18n="a11y.ui_lang_label">Interface Language</label>
+            <select id="a11y-ui-lang" class="lang-select" style="width: 100%; border-radius: 8px;">
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+            </select>
+          </div>
+
+          <div class="a11y-footer">
+            <button id="a11y-reset-btn" class="btn btn-sm" type="button" data-i18n="a11y.reset">Reset Defaults</button>
+          </div>
+        </div>
+      </div>
+
+      <a class="admin-link" href="/" data-i18n="nav.back_to_search">Back to Search</a>
+      <button id="logout-btn" class="btn btn-sm hidden" type="button" data-i18n="nav.lock_console">Lock Console</button>
     </div>
   </header>
 
-  <main class="main-wrap admin-wrap">
+  <main id="main-content" class="main-wrap admin-wrap">
     <!-- PIN Gate -->
     <section id="login-card" class="card" style="max-width: 440px; margin: 3rem auto;">
-      <h2>Administrator Sign-In</h2>
-      <p class="muted">
+      <h2 data-i18n="admin.signin_title">Administrator Sign-In</h2>
+      <p class="muted" data-i18n="admin.signin_desc">
         Enter the administrator PIN to manage SafeSearch policies, independent web providers, and the custom crawler.
       </p>
       <form id="login-form">
         <div class="field">
-          <label for="pin-input">Admin PIN</label>
-          <input id="pin-input" type="password" placeholder="Default dev PIN: admin" required>
+          <label for="pin-input" data-i18n="admin.pin_label">Admin PIN</label>
+          <input id="pin-input" type="password" placeholder="Default dev PIN: admin" data-i18n-placeholder="admin.pin_placeholder" required>
         </div>
         <div id="login-error" class="status-banner blocked hidden"></div>
-        <button class="btn btn-primary" type="submit">Unlock Admin Console</button>
+        <button class="btn btn-primary" type="submit" data-i18n="admin.unlock_btn">Unlock Admin Console</button>
       </form>
       <p class="muted" style="margin-top: 0.9rem;">
         Set <code>SEARCH_ENGINE_ADMIN_PIN</code> in your environment before deploying to a network.
@@ -45,29 +96,29 @@
       <div id="admin-toast" class="status-banner hidden"></div>
 
       <div class="admin-tabs" role="tablist">
-        <button type="button" class="admin-tab active" data-tab="overview">Overview &amp; Stats</button>
-        <button type="button" class="admin-tab" data-tab="policy">SafeSearch &amp; Access Policy</button>
-        <button type="button" class="admin-tab" data-tab="providers">Independent Web Index</button>
-        <button type="button" class="admin-tab" data-tab="crawler">Custom Crawler &amp; Local Index</button>
+        <button type="button" class="admin-tab active" data-tab="overview" data-i18n="admin.tab_overview">Overview &amp; Stats</button>
+        <button type="button" class="admin-tab" data-tab="policy" data-i18n="admin.tab_policy">SafeSearch &amp; Access Policy</button>
+        <button type="button" class="admin-tab" data-tab="providers" data-i18n="admin.tab_providers">Independent Web Index</button>
+        <button type="button" class="admin-tab" data-tab="crawler" data-i18n="admin.tab_crawler">Custom Crawler &amp; Local Index</button>
       </div>
 
       <!-- Tab 1: Overview -->
       <div id="tab-overview" class="tab-panel">
         <div class="stats-grid">
           <div class="stat-tile">
-            <div class="stat-label">Indexed Local Pages</div>
+            <div class="stat-label" data-i18n="admin.stat_pages">Indexed Local Pages</div>
             <div id="stat-pages" class="stat-value">0</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Total Searches</div>
+            <div class="stat-label" data-i18n="admin.stat_searches">Total Searches</div>
             <div id="stat-searches" class="stat-value">0</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">SafeSearch Blocks</div>
+            <div class="stat-label" data-i18n="admin.stat_blocked">SafeSearch Blocks</div>
             <div id="stat-blocked" class="stat-value">0</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Cache Hits</div>
+            <div class="stat-label" data-i18n="admin.stat_cache">Cache Hits</div>
             <div id="stat-cache" class="stat-value">0</div>
           </div>
         </div>
@@ -77,7 +128,7 @@
           <p class="muted">
             FreeInternetSearchEngine stores zero user IP addresses, zero user accounts, and zero individual search logs. Only aggregate counts and short-lived external query cache entries are retained.
           </p>
-          <button id="clear-cache-btn" class="btn" type="button">Clear External Search Cache</button>
+          <button id="clear-cache-btn" class="btn" type="button" data-i18n="admin.clear_cache">Clear External Search Cache</button>
         </div>
       </div>
 
@@ -126,7 +177,7 @@
             </div>
           </div>
 
-          <button class="btn btn-primary" type="submit">Save SafeSearch Policy</button>
+          <button class="btn btn-primary" type="submit" data-i18n="admin.save_policy">Save SafeSearch Policy</button>
         </form>
       </div>
 
@@ -172,8 +223,8 @@
           </div>
 
           <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-            <button class="btn btn-primary" type="submit">Save Provider Settings</button>
-            <button id="test-provider-btn" class="btn" type="button">Test Provider Connection</button>
+            <button class="btn btn-primary" type="submit" data-i18n="admin.save_provider">Save Provider Settings</button>
+            <button id="test-provider-btn" class="btn" type="button" data-i18n="admin.test_provider">Test Provider Connection</button>
           </div>
           <div id="provider-test-result" class="status-banner hidden" style="margin-top: 1rem;"></div>
         </form>
@@ -188,9 +239,12 @@
           </p>
 
           <div class="presets-row">
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://arxiv.org/">Preset: arXiv Preprints</button>
             <button type="button" class="btn btn-sm crawl-preset" data-url="https://simple.wikipedia.org/wiki/Science">Preset: Simple Wikipedia Science</button>
             <button type="button" class="btn btn-sm crawl-preset" data-url="https://science.nasa.gov/solar-system/">Preset: NASA Solar System</button>
-            <button type="button" class="btn btn-sm crawl-preset" data-url="https://developer.mozilla.org/en-US/docs/Learn">Preset: MDN Web Docs</button>
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://docs.python.org/3/tutorial/">Preset: Python Docs</button>
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://plato.stanford.edu/">Preset: Stanford Encyclopedia</button>
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://www.gutenberg.org/">Preset: Project Gutenberg</button>
           </div>
 
           <form id="crawl-form">
@@ -212,7 +266,7 @@
               <input id="crawl-same-domain" type="checkbox" checked>
               <span>Restrict crawl to the seed URL's domain only</span>
             </label>
-            <button class="btn btn-primary" type="submit" style="margin-top: 0.5rem;">Start Crawl Job</button>
+            <button class="btn btn-primary" type="submit" style="margin-top: 0.5rem;" data-i18n="admin.start_crawl">Start Crawl Job</button>
           </form>
         </div>
 
@@ -261,7 +315,7 @@
               <label for="manual-body">Full Text / Keywords</label>
               <textarea id="manual-body" rows="3" placeholder="Educational text to index…"></textarea>
             </div>
-            <button class="btn btn-primary" type="submit">Add to Local Index</button>
+            <button class="btn btn-primary" type="submit" data-i18n="admin.add_page">Add to Local Index</button>
           </form>
         </div>
 
@@ -289,6 +343,8 @@
     </section>
   </main>
 
+  <script src="/static/i18n.js"></script>
+  <script src="/static/a11y.js"></script>
   <script src="/static/admin.js"></script>
 </body>
 </html>
