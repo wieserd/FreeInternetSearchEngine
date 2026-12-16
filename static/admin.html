@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>Admin Console — SchoolSearch</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>SchoolSearch Admin</span>
+    </a>
+    <div class="topbar-badges">
+      <span class="pill pill-safe">SafeSearch Locked: ON</span>
+      <a class="admin-link" href="/">Back to Search</a>
+      <button id="logout-btn" class="btn btn-sm hidden" type="button">Lock Console</button>
+    </div>
+  </header>
+
+  <main class="main-wrap admin-wrap">
+    <!-- PIN Gate -->
+    <section id="login-card" class="card" style="max-width: 440px; margin: 3rem auto;">
+      <h2>Administrator Sign-In</h2>
+      <p class="muted">
+        Enter the school administrator PIN to manage SafeSearch policies, independent web providers, and the custom educational crawler.
+      </p>
+      <form id="login-form">
+        <div class="field">
+          <label for="pin-input">Admin PIN</label>
+          <input id="pin-input" type="password" placeholder="Default dev PIN: school-admin" required>
+        </div>
+        <div id="login-error" class="status-banner blocked hidden"></div>
+        <button class="btn btn-primary" type="submit">Unlock Admin Console</button>
+      </form>
+      <p class="muted" style="margin-top: 0.9rem;">
+        Set <code>SCHOOL_SEARCH_ADMIN_PIN</code> in your environment before deploying to a school network.
+      </p>
+    </section>
+
+    <!-- Admin Dashboard -->
+    <section id="dashboard" class="hidden">
+      <div id="admin-toast" class="status-banner hidden"></div>
+
+      <div class="admin-tabs" role="tablist">
+        <button type="button" class="admin-tab active" data-tab="overview">Overview &amp; Stats</button>
+        <button type="button" class="admin-tab" data-tab="policy">SafeSearch &amp; Access Policy</button>
+        <button type="button" class="admin-tab" data-tab="providers">Independent Web Index</button>
+        <button type="button" class="admin-tab" data-tab="crawler">Custom Crawler &amp; School Index</button>
+      </div>
+
+      <!-- Tab 1: Overview -->
+      <div id="tab-overview" class="tab-panel">
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">Indexed School Pages</div>
+            <div id="stat-pages" class="stat-value">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Total Searches</div>
+            <div id="stat-searches" class="stat-value">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">SafeSearch Blocks</div>
+            <div id="stat-blocked" class="stat-value">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Cache Hits</div>
+            <div id="stat-cache" class="stat-value">0</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Privacy &amp; Cache Maintenance</h3>
+          <p class="muted">
+            SchoolSearch stores zero student IP addresses, zero user accounts, and zero individual search logs. Only aggregate counts and short-lived external query cache entries are retained.
+          </p>
+          <button id="clear-cache-btn" class="btn" type="button">Clear External Search Cache</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: SafeSearch & Policy -->
+      <div id="tab-policy" class="tab-panel hidden">
+        <form id="policy-form" class="card">
+          <h2>SafeSearch &amp; Access Controls</h2>
+          <p class="muted">
+            SafeSearch is permanently enforced at the server level—students cannot disable it via URL parameters or browser settings.
+          </p>
+
+          <label class="checkbox-row">
+            <input type="checkbox" checked disabled>
+            <span><strong>Strict SafeSearch Locked</strong> (Always active across queries, URLs, meta tags, and results)</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="force-school-only" type="checkbox">
+            <span><strong>Force School-Index-Only Mode</strong> (Disable live web search for students; use local curated + crawled pages only)</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="allowlist-only-mode" type="checkbox">
+            <span><strong>Allowlist-Only Mode</strong> (Only allow crawling &amp; displaying results from Approved Educational Domains below)</span>
+          </label>
+
+          <div class="field" style="margin-top: 1rem; max-width: 300px;">
+            <label for="default-search-mode">Default Student Search Mode</label>
+            <select id="default-search-mode">
+              <option value="hybrid">All Sources (Hybrid)</option>
+              <option value="school_only">School Index Only</option>
+              <option value="web_only">Independent Web Only</option>
+            </select>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="allowed-domains">Approved Educational Domains (one per line)</label>
+              <textarea id="allowed-domains" rows="8"></textarea>
+            </div>
+            <div class="field">
+              <label for="blocked-domains">Blocked Domains (one per line)</label>
+              <textarea id="blocked-domains" rows="8"></textarea>
+            </div>
+            <div class="field">
+              <label for="custom-keywords">Custom Blocked Keywords / Phrases (one per line)</label>
+              <textarea id="custom-keywords" rows="8" placeholder="Add school-specific terms…"></textarea>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" type="submit">Save SafeSearch Policy</button>
+        </form>
+      </div>
+
+      <!-- Tab 3: Independent Web Index -->
+      <div id="tab-providers" class="tab-panel hidden">
+        <form id="provider-form" class="card">
+          <h2>Independent (Non-Google) Web Search Provider</h2>
+          <p class="muted">
+            Select which independent index powers live web results. SafeSearch parameters are hardcoded on every API request.
+          </p>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="active-provider">Active External Provider</label>
+              <select id="active-provider">
+                <option value="wikipedia">Wikipedia (EN — No API key required)</option>
+                <option value="simple_wikipedia">Simple Wikipedia (Student-friendly — No key required)</option>
+                <option value="brave">Brave Search API (Independent Web Index)</option>
+                <option value="mojeek">Mojeek API (Independent Crawler Index)</option>
+                <option value="searxng">Self-Hosted SearXNG (Google engine excluded)</option>
+                <option value="none">Disabled (Local School Index only)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cache-ttl">Query Cache TTL (seconds)</label>
+              <input id="cache-ttl" type="number" min="0" max="86400" value="3600">
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="brave-key">Brave Search API Key <span id="brave-status" class="muted"></span></label>
+              <input id="brave-key" type="password" placeholder="Leave blank to keep current key">
+            </div>
+            <div class="field">
+              <label for="mojeek-key">Mojeek API Key <span id="mojeek-status" class="muted"></span></label>
+              <input id="mojeek-key" type="password" placeholder="Leave blank to keep current key">
+            </div>
+            <div class="field">
+              <label for="searxng-url">Self-Hosted SearXNG Base URL</label>
+              <input id="searxng-url" type="url" placeholder="https://search.yourschool.org">
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+            <button class="btn btn-primary" type="submit">Save Provider Settings</button>
+            <button id="test-provider-btn" class="btn" type="button">Test Provider Connection</button>
+          </div>
+          <div id="provider-test-result" class="status-banner hidden" style="margin-top: 1rem;"></div>
+        </form>
+      </div>
+
+      <!-- Tab 4: Custom Crawler & School Index -->
+      <div id="tab-crawler" class="tab-panel hidden">
+        <div class="card">
+          <h2>Launch Educational Web Crawl</h2>
+          <p class="muted">
+            Politely crawl an educational website (respecting <code>robots.txt</code>, rate limits, SSRF blocks, and SafeSearch content screening) into your local FTS5 index.
+          </p>
+
+          <div class="presets-row">
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://simple.wikipedia.org/wiki/Science">Preset: Simple Wikipedia Science</button>
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://science.nasa.gov/solar-system/">Preset: NASA Solar System</button>
+            <button type="button" class="btn btn-sm crawl-preset" data-url="https://developer.mozilla.org/en-US/docs/Learn">Preset: MDN Web Docs</button>
+          </div>
+
+          <form id="crawl-form">
+            <div class="form-grid">
+              <div class="field">
+                <label for="crawl-seed-url">Seed URL</label>
+                <input id="crawl-seed-url" type="url" placeholder="https://simple.wikipedia.org/wiki/Biology" required>
+              </div>
+              <div class="field">
+                <label for="crawl-max-pages">Max Pages (1–100)</label>
+                <input id="crawl-max-pages" type="number" min="1" max="100" value="15">
+              </div>
+              <div class="field">
+                <label for="crawl-max-depth">Max Link Depth (0–3)</label>
+                <input id="crawl-max-depth" type="number" min="0" max="3" value="1">
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input id="crawl-same-domain" type="checkbox" checked>
+              <span>Restrict crawl to the seed URL's domain only</span>
+            </label>
+            <button class="btn btn-primary" type="submit" style="margin-top: 0.5rem;">Start Crawl Job</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Recent Crawl Jobs</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Seed URL</th>
+                  <th>Status</th>
+                  <th>Crawled</th>
+                  <th>Indexed</th>
+                  <th>Blocked</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="crawl-jobs-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Add Curated Page Manually</h3>
+          <form id="manual-page-form">
+            <div class="form-grid">
+              <div class="field">
+                <label for="manual-url">URL</label>
+                <input id="manual-url" type="url" placeholder="https://science.nasa.gov/earth/" required>
+              </div>
+              <div class="field">
+                <label for="manual-title">Page Title</label>
+                <input id="manual-title" type="text" placeholder="Planet Earth — NASA Science" required>
+              </div>
+              <div class="field">
+                <label for="manual-category">Category</label>
+                <input id="manual-category" type="text" value="Curated">
+              </div>
+            </div>
+            <div class="field">
+              <label for="manual-description">Description / Summary</label>
+              <input id="manual-description" type="text" placeholder="Short summary shown in search results">
+            </div>
+            <div class="field">
+              <label for="manual-body">Full Text / Keywords</label>
+              <textarea id="manual-body" rows="3" placeholder="Educational text to index…"></textarea>
+            </div>
+            <button class="btn btn-primary" type="submit">Add to School Index</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+            <h3 style="margin: 0;">Indexed Pages (<span id="pages-total-label">0</span>)</h3>
+            <input id="pages-filter-input" type="search" placeholder="Filter pages by title or domain…" style="padding: 0.45rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; min-width: 240px;">
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Domain</th>
+                  <th>Source</th>
+                  <th>Words</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="pages-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/admin.js"></script>
+</body>
+</html>

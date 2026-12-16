@@ -1,0 +1,223 @@
+"""Hybrid search orchestrator combining local SQLite FTS5 and independent web providers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import urlparse
+
+from app.config import AppSettings, PROVIDER_LABELS
+from app.db import (
+    get_cached_search,
+    get_connection,
+    get_policy,
+    increment_stat,
+    search_local_index,
+    set_cached_search,
+)
+from app.providers import ProviderResponse, get_provider
+from app.safesearch import SafeSearchEngine
+
+
+def _dedup_key(url: str) -> str:
+    """Normalize URL for deduplication across local and external sources."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = parsed.path.rstrip("/") or "/"
+    key = f"{host}{path}"
+    if parsed.query:
+        key += f"?{parsed.query}"
+    return key
+
+
+def _interleave_results(
+    local_results: list[dict], web_results: list[dict], limit: int
+) -> list[dict]:
+    """Merge and deduplicate local School Index and independent web results."""
+    seen: set[str] = set()
+    deduped_local: list[dict] = []
+    for item in local_results:
+        k = _dedup_key(item.get("canonical_url") or item.get("url", ""))
+        if k and k not in seen:
+            seen.add(k)
+            deduped_local.append(item)
+
+    deduped_web: list[dict] = []
+    for item in web_results:
+        k = _dedup_key(item.get("canonical_url") or item.get("url", ""))
+        if k and k not in seen:
+            seen.add(k)
+            deduped_web.append(item)
+
+    # Show top curated school matches first (up to 2), then interleave web and remaining school results
+    merged: list[dict] = []
+    li = 0
+    wi = 0
+
+    while li < len(deduped_local) and li < 2 and len(merged) < limit:
+        merged.append(deduped_local[li])
+        li += 1
+
+    while (li < len(deduped_local) or wi < len(deduped_web)) and len(merged) < limit:
+        if wi < len(deduped_web):
+            merged.append(deduped_web[wi])
+            wi += 1
+        if li < len(deduped_local) and len(merged) < limit:
+            merged.append(deduped_local[li])
+            li += 1
+
+    return merged[:limit]
+
+
+class SearchService:
+    """Executes SafeSearch-enforced hybrid searches over local + independent web indexes."""
+
+    def __init__(self, db_path: Path | str, settings: AppSettings) -> None:
+        self.db_path = db_path
+        self.settings = settings
+
+    async def search(
+        self,
+        query: str,
+        mode: str | None = None,
+        limit: int = 20,
+    ) -> dict:
+        clean_query = " ".join(query.strip().split())
+        limit = max(1, min(50, int(limit)))
+
+        with get_connection(self.db_path) as conn:
+            policy = get_policy(conn, self.settings)
+
+        force_school_only = bool(policy.get("force_school_only", False))
+        allowlist_only = bool(policy.get("allowlist_only_mode", False))
+
+        if force_school_only:
+            effective_mode = "school_only"
+        elif mode in ("hybrid", "school_only", "web_only"):
+            effective_mode = mode
+        else:
+            default_mode = policy.get("default_search_mode", "hybrid")
+            effective_mode = (
+                default_mode if default_mode in ("hybrid", "school_only", "web_only") else "hybrid"
+            )
+
+        active_provider_name = str(policy.get("active_provider", "wikipedia"))
+        active_provider_label = PROVIDER_LABELS.get(active_provider_name, active_provider_name)
+
+        if not clean_query:
+            return {
+                "query": "",
+                "mode": effective_mode,
+                "safesearch_enforced": True,
+                "allowlist_only_mode": allowlist_only,
+                "force_school_only": force_school_only,
+                "blocked": False,
+                "blocked_reason": None,
+                "provider_used": active_provider_name,
+                "provider_label": active_provider_label,
+                "provider_status": "idle",
+                "provider_message": "",
+                "cached": False,
+                "filtered_count": 0,
+                "total": 0,
+                "results": [],
+            }
+
+        with get_connection(self.db_path) as conn:
+            increment_stat(conn, "total_searches", 1)
+
+        safesearch = SafeSearchEngine(policy)
+        query_check = safesearch.check_query(clean_query)
+        if not query_check.allowed:
+            with get_connection(self.db_path) as conn:
+                increment_stat(conn, "blocked_searches", 1)
+            return {
+                "query": clean_query,
+                "mode": effective_mode,
+                "safesearch_enforced": True,
+                "allowlist_only_mode": allowlist_only,
+                "force_school_only": force_school_only,
+                "blocked": True,
+                "blocked_reason": query_check.reason,
+                "provider_used": active_provider_name,
+                "provider_label": active_provider_label,
+                "provider_status": "blocked",
+                "provider_message": "",
+                "cached": False,
+                "filtered_count": 0,
+                "total": 0,
+                "results": [],
+            }
+
+        local_results: list[dict] = []
+        filtered_count = 0
+        if effective_mode in ("hybrid", "school_only"):
+            with get_connection(self.db_path) as conn:
+                raw_local = search_local_index(conn, clean_query, limit=limit)
+            local_results, local_filtered = safesearch.filter_results(raw_local)
+            filtered_count += local_filtered
+
+        web_results: list[dict] = []
+        provider_status = "disabled"
+        provider_message = ""
+        cached = False
+
+        if effective_mode in ("hybrid", "web_only"):
+            provider = get_provider(policy, self.settings)
+            active_provider_name = provider.name
+            active_provider_label = provider.label
+
+            if provider.name == "none":
+                provider_status = "disabled"
+                provider_message = "External web search is disabled by school administrator."
+            else:
+                ttl = int(policy.get("cache_ttl_seconds", 3600))
+                cache_key = f"{provider.name}:{clean_query.lower()}"
+                raw_web: list[dict] | None = None
+
+                with get_connection(self.db_path) as conn:
+                    raw_web = get_cached_search(conn, cache_key, ttl_seconds=ttl)
+                    if raw_web is not None:
+                        increment_stat(conn, "cache_hits", 1)
+                        cached = True
+                        provider_status = "ok"
+
+                if raw_web is None:
+                    resp: ProviderResponse = await provider.search(clean_query, limit=limit)
+                    provider_status = resp.status
+                    provider_message = resp.message
+                    raw_web = resp.results
+                    if resp.status == "ok" and ttl > 0:
+                        with get_connection(self.db_path) as conn:
+                            set_cached_search(
+                                conn, cache_key, provider.name, clean_query, raw_web
+                            )
+
+                web_results, web_filtered = safesearch.filter_results(raw_web or [])
+                filtered_count += web_filtered
+
+        if effective_mode == "school_only":
+            final_results = local_results[:limit]
+        elif effective_mode == "web_only":
+            final_results = web_results[:limit]
+        else:
+            final_results = _interleave_results(local_results, web_results, limit=limit)
+
+        return {
+            "query": clean_query,
+            "mode": effective_mode,
+            "safesearch_enforced": True,
+            "allowlist_only_mode": allowlist_only,
+            "force_school_only": force_school_only,
+            "blocked": False,
+            "blocked_reason": None,
+            "provider_used": active_provider_name,
+            "provider_label": active_provider_label,
+            "provider_status": provider_status,
+            "provider_message": provider_message,
+            "cached": cached,
+            "filtered_count": filtered_count,
+            "total": len(final_results),
+            "results": final_results,
+        }

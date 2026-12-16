@@ -1,0 +1,330 @@
+"""FastAPI application serving the school search UI, API, crawler, and admin console."""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.config import AppSettings, PROVIDER_LABELS
+from app.crawler import SchoolCrawler, is_safe_crawl_target, normalize_crawl_url
+from app.db import (
+    clear_search_cache,
+    count_pages,
+    create_crawl_job,
+    delete_page,
+    get_connection,
+    get_crawl_job,
+    get_policy,
+    get_stats,
+    init_db,
+    list_crawl_jobs,
+    list_pages,
+    suggest_titles,
+    update_policy,
+    upsert_page,
+)
+from app.providers import test_provider_connection
+from app.safesearch import SafeSearchEngine, extract_domain
+from app.search_service import SearchService
+from app.seed_data import seed_if_empty
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+class PolicyUpdateRequest(BaseModel):
+    allowlist_only_mode: bool | None = None
+    default_search_mode: Literal["hybrid", "school_only", "web_only"] | None = None
+    force_school_only: bool | None = None
+    active_provider: Literal[
+        "brave", "mojeek", "searxng", "wikipedia", "simple_wikipedia", "none"
+    ] | None = None
+    cache_ttl_seconds: int | None = Field(default=None, ge=0, le=86400)
+    brave_api_key: str | None = None
+    mojeek_api_key: str | None = None
+    searxng_url: str | None = None
+    blocked_domains: list[str] | None = None
+    allowed_domains: list[str] | None = None
+    custom_blocked_keywords: list[str] | None = None
+
+
+class ProviderTestRequest(BaseModel):
+    provider: Literal[
+        "brave", "mojeek", "searxng", "wikipedia", "simple_wikipedia", "none"
+    ] | None = None
+
+
+class ManualPageRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=500)
+    title: str = Field(..., min_length=2, max_length=300)
+    description: str = Field(default="", max_length=600)
+    category: str = Field(default="Curated", max_length=80)
+    body: str = Field(default="", max_length=50_000)
+
+
+class CrawlJobRequest(BaseModel):
+    seed_url: str = Field(..., min_length=8, max_length=500)
+    max_pages: int = Field(default=15, ge=1, le=100)
+    max_depth: int = Field(default=2, ge=0, le=3)
+    same_domain_only: bool = True
+
+
+def _mask_secret(value: str) -> str:
+    """Mask API key for safe display in Admin Console."""
+    val = value.strip()
+    if not val:
+        return ""
+    if len(val) <= 6:
+        return "*" * len(val)
+    return f"{val[:3]}…{val[-3:]}"
+
+
+def _sanitize_policy_for_admin(policy: dict, settings: AppSettings) -> dict:
+    """Return policy dict with secret keys masked and env-key presence flags."""
+    copy = dict(policy)
+    brave_effective = str(policy.get("brave_api_key") or settings.brave_api_key or "")
+    mojeek_effective = str(policy.get("mojeek_api_key") or settings.mojeek_api_key or "")
+    searxng_effective = str(policy.get("searxng_url") or settings.searxng_url or "")
+
+    copy["brave_api_key_masked"] = _mask_secret(brave_effective)
+    copy["mojeek_api_key_masked"] = _mask_secret(mojeek_effective)
+    copy["brave_configured"] = bool(brave_effective)
+    copy["mojeek_configured"] = bool(mojeek_effective)
+    copy["searxng_url"] = searxng_effective
+    copy.pop("brave_api_key", None)
+    copy.pop("mojeek_api_key", None)
+    return copy
+
+
+def create_app(settings: AppSettings | None = None) -> FastAPI:
+    """Construct and configure the FastAPI application instance."""
+    cfg = settings or AppSettings.from_env()
+    background_tasks: set[asyncio.Task] = set()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        init_db(cfg.db_path, cfg)
+        with get_connection(cfg.db_path) as conn:
+            seed_if_empty(conn)
+        yield
+        for task in list(background_tasks):
+            task.cancel()
+
+    app = FastAPI(
+        title="SchoolSearch — Independent Safe Search Engine",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+    app.state.settings = cfg
+    app.state.search_service = SearchService(cfg.db_path, cfg)
+
+    if STATIC_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
+        if not x_admin_token or not secrets.compare_digest(x_admin_token, cfg.admin_pin):
+            raise HTTPException(status_code=401, detail="Invalid or missing admin PIN.")
+
+    @app.get("/", include_in_schema=False)
+    async def index_page():
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/admin", include_in_schema=False)
+    async def admin_page():
+        return FileResponse(STATIC_DIR / "admin.html")
+
+    @app.get("/api/health")
+    async def health():
+        with get_connection(cfg.db_path) as conn:
+            pages_count = count_pages(conn)
+        return {"status": "ok", "indexed_pages": pages_count}
+
+    @app.get("/api/policy/public")
+    async def public_policy():
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+            pages_count = count_pages(conn)
+        provider_key = str(policy.get("active_provider", "wikipedia"))
+        return {
+            "safesearch_locked": True,
+            "allowlist_only_mode": bool(policy.get("allowlist_only_mode", False)),
+            "force_school_only": bool(policy.get("force_school_only", False)),
+            "default_search_mode": policy.get("default_search_mode", "hybrid"),
+            "active_provider": provider_key,
+            "active_provider_label": PROVIDER_LABELS.get(provider_key, provider_key),
+            "indexed_page_count": pages_count,
+        }
+
+    @app.get("/api/search")
+    async def search(
+        q: str = Query(default="", max_length=300),
+        mode: str | None = Query(default=None),
+        limit: int = Query(default=20, ge=1, le=50),
+    ):
+        # Any client-supplied safesearch parameter is ignored; SafeSearch is server-locked.
+        return await app.state.search_service.search(query=q, mode=mode, limit=limit)
+
+    @app.get("/api/suggestions")
+    async def suggestions(q: str = Query(default="", max_length=120)):
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+            raw_titles = suggest_titles(conn, q, limit=6)
+        safesearch = SafeSearchEngine(policy)
+        if not safesearch.check_query(q).allowed:
+            return {"suggestions": []}
+        safe_titles = [t for t in raw_titles if safesearch.check_query(t).allowed]
+        return {"suggestions": safe_titles}
+
+    @app.get("/api/admin/overview", dependencies=[Depends(require_admin)])
+    async def admin_overview():
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+            stats = get_stats(conn)
+            pages_count = count_pages(conn)
+            jobs = list_crawl_jobs(conn, limit=15)
+        return {
+            "policy": _sanitize_policy_for_admin(policy, cfg),
+            "stats": stats,
+            "indexed_page_count": pages_count,
+            "crawl_jobs": jobs,
+            "provider_options": PROVIDER_LABELS,
+        }
+
+    @app.put("/api/admin/policy", dependencies=[Depends(require_admin)])
+    async def admin_update_policy(body: PolicyUpdateRequest):
+        patch = body.model_dump(exclude_unset=True)
+        # Preserve existing keys if user sends empty placeholder when editing other settings
+        for secret_key in ("brave_api_key", "mojeek_api_key"):
+            if secret_key in patch and patch[secret_key] == "__KEEP__":
+                patch.pop(secret_key)
+        with get_connection(cfg.db_path) as conn:
+            updated = update_policy(conn, patch, cfg)
+        return {"policy": _sanitize_policy_for_admin(updated, cfg)}
+
+    @app.post("/api/admin/provider/test", dependencies=[Depends(require_admin)])
+    async def admin_test_provider(body: ProviderTestRequest):
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+        return await test_provider_connection(
+            policy, cfg, provider_override=body.provider
+        )
+
+    @app.post("/api/admin/cache/clear", dependencies=[Depends(require_admin)])
+    async def admin_clear_cache():
+        with get_connection(cfg.db_path) as conn:
+            cleared = clear_search_cache(conn)
+        return {"cleared_entries": cleared}
+
+    @app.get("/api/admin/pages", dependencies=[Depends(require_admin)])
+    async def admin_list_pages(
+        q: str = Query(default="", max_length=200),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ):
+        with get_connection(cfg.db_path) as conn:
+            items, total = list_pages(conn, query=q, limit=limit, offset=offset)
+        return {"pages": items, "total": total}
+
+    @app.post("/api/admin/pages", dependencies=[Depends(require_admin)])
+    async def admin_add_page(body: ManualPageRequest):
+        norm_url = normalize_crawl_url(body.url)
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+        safesearch = SafeSearchEngine(policy)
+        check = safesearch.check_content(
+            url=norm_url,
+            title=body.title,
+            text=f"{body.description} {body.body}",
+        )
+        if not check.allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=check.reason or "Page rejected by SafeSearch policy.",
+            )
+        with get_connection(cfg.db_path) as conn:
+            page_id = upsert_page(
+                conn,
+                url=norm_url,
+                canonical_url=norm_url,
+                domain=extract_domain(norm_url),
+                title=body.title,
+                description=body.description,
+                body=body.body or body.description,
+                category=body.category,
+                source_type="curated",
+                http_status=200,
+            )
+        return {"id": page_id, "url": norm_url}
+
+    @app.delete("/api/admin/pages/{page_id}", dependencies=[Depends(require_admin)])
+    async def admin_delete_page(page_id: int):
+        with get_connection(cfg.db_path) as conn:
+            deleted = delete_page(conn, page_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Indexed page not found.")
+        return {"deleted": True, "id": page_id}
+
+    @app.post("/api/admin/crawl", dependencies=[Depends(require_admin)])
+    async def admin_start_crawl(body: CrawlJobRequest):
+        norm_seed = normalize_crawl_url(body.seed_url)
+        ssrf_ok, ssrf_err = is_safe_crawl_target(norm_seed)
+        if not ssrf_ok:
+            raise HTTPException(status_code=400, detail=ssrf_err)
+
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+            safesearch = SafeSearchEngine(policy)
+            url_ok = safesearch.check_url(norm_seed)
+            if not url_ok.allowed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=url_ok.reason or "Seed URL blocked by SafeSearch.",
+                )
+            job_id = create_crawl_job(
+                conn,
+                seed_url=norm_seed,
+                max_pages=body.max_pages,
+                max_depth=body.max_depth,
+                same_domain_only=body.same_domain_only,
+            )
+
+        crawler = SchoolCrawler(cfg.db_path)
+        task = asyncio.create_task(
+            crawler.run_crawl_job(
+                job_id,
+                norm_seed,
+                max_pages=body.max_pages,
+                max_depth=body.max_depth,
+                same_domain_only=body.same_domain_only,
+            )
+        )
+        background_tasks.add(task)
+        task.add_done_callback(background_tasks.discard)
+
+        return {"job_id": job_id, "status": "queued", "seed_url": norm_seed}
+
+    @app.get("/api/admin/crawl", dependencies=[Depends(require_admin)])
+    async def admin_list_crawl_jobs():
+        with get_connection(cfg.db_path) as conn:
+            jobs = list_crawl_jobs(conn, limit=25)
+        return {"crawl_jobs": jobs}
+
+    @app.get("/api/admin/crawl/{job_id}", dependencies=[Depends(require_admin)])
+    async def admin_get_crawl_job(job_id: int):
+        with get_connection(cfg.db_path) as conn:
+            job = get_crawl_job(conn, job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Crawl job not found.")
+        return {"job": job}
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>SchoolSearch — Safe Independent Web &amp; School Search</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>SchoolSearch</span>
+    </a>
+    <div class="topbar-badges">
+      <span class="pill pill-safe" title="SafeSearch is locked strictly at the server">
+        SafeSearch: Strictly Enforced
+      </span>
+      <span class="pill">No Ads &bull; No Student Tracking</span>
+      <span id="provider-pill" class="pill pill-info">Index: Loading…</span>
+      <a class="admin-link" href="/admin">Admin Console</a>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <section id="hero" class="hero">
+      <h1>Independent Search for Schools</h1>
+      <p class="hero-subtitle">
+        Search your school's curated educational index alongside independent web sources—with zero Google dependency and strict SafeSearch protection.
+      </p>
+
+      <div class="search-box-wrap">
+        <form id="search-form" class="search-form" autocomplete="off">
+          <input
+            id="search-input"
+            class="search-input"
+            type="search"
+            name="q"
+            placeholder="Search science, history, math, coding, or web topics…"
+            aria-label="Search query"
+            required
+          >
+          <button class="search-btn" type="submit">Search</button>
+        </form>
+        <div id="suggestions-list" class="suggestions-list hidden" role="listbox"></div>
+      </div>
+
+      <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Search sources">
+        <button type="button" class="mode-tab active" data-mode="hybrid">All Sources (Hybrid)</button>
+        <button type="button" class="mode-tab" data-mode="school_only">School Index</button>
+        <button type="button" class="mode-tab" data-mode="web_only">Independent Web</button>
+      </div>
+
+      <div class="quick-topics" aria-label="Sample educational searches">
+        <button type="button" class="topic-chip" data-query="Photosynthesis">Photosynthesis</button>
+        <button type="button" class="topic-chip" data-query="Solar System">Solar System</button>
+        <button type="button" class="topic-chip" data-query="Pythagorean Theorem">Pythagorean Theorem</button>
+        <button type="button" class="topic-chip" data-query="How the Internet Works">How the Internet Works</button>
+        <button type="button" class="topic-chip" data-query="The Renaissance">The Renaissance</button>
+      </div>
+    </section>
+
+    <section id="results-section" class="hidden" aria-live="polite">
+      <div id="status-banner" class="status-banner hidden"></div>
+      <div id="results-meta" class="results-meta"></div>
+      <div id="results-list" class="results-list"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>SchoolSearch &bull; Independent SafeSearch Engine (Local FTS5 + Non-Google Web Index)</span>
+    <span id="footer-index-count">Curated index ready</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
