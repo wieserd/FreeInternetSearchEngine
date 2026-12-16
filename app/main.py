@@ -3,23 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.config import AppSettings, PROVIDER_LABELS, SUPPORTED_LANGUAGES
+from app.config import (
+    APPEARANCE_PRESETS,
+    AppSettings,
+    PROVIDER_LABELS,
+    SUPPORTED_LANGUAGES,
+)
 from app.crawler import WebCrawler, is_safe_crawl_target, normalize_crawl_url
 from app.db import (
     clear_search_cache,
     count_pages,
     create_crawl_job,
     delete_page,
+    get_appearance,
     get_connection,
     get_crawl_job,
     get_policy,
@@ -27,7 +36,9 @@ from app.db import (
     init_db,
     list_crawl_jobs,
     list_pages,
+    reset_appearance,
     suggest_titles,
+    update_appearance,
     update_policy,
     upsert_page,
 )
@@ -74,6 +85,86 @@ class CrawlJobRequest(BaseModel):
     max_pages: int = Field(default=15, ge=1, le=100)
     max_depth: int = Field(default=2, ge=0, le=3)
     same_domain_only: bool = True
+
+
+class AppearanceUpdateRequest(BaseModel):
+    site_name: str | None = None
+    page_title: str | None = None
+    hero_title: str | None = None
+    hero_subtitle: str | None = None
+    footer_text: str | None = None
+    brand_mark_text: str | None = None
+    preset: str | None = None
+    primary_color: str | None = None
+    bg_color: str | None = None
+    surface_color: str | None = None
+    link_color: str | None = None
+    corner_style: Literal["sharp", "rounded", "pill"] | None = None
+    density: Literal["compact", "comfortable"] | None = None
+    show_quick_topics: bool | None = None
+    show_privacy_badges: bool | None = None
+    show_hero_subtitle: bool | None = None
+    quick_topics: list[str] | None = None
+    custom_css: str | None = None
+
+
+class LogoUploadRequest(BaseModel):
+    filename: str = Field(default="logo.png", max_length=120)
+    content_type: str = Field(default="", max_length=80)
+    data_base64: str = Field(..., min_length=8, max_length=2_000_000)
+
+
+_MAX_LOGO_BYTES = 1_048_576  # 1 MB
+_LOGO_MIME_BY_EXT = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+
+def _decode_and_validate_logo(data_base64: str) -> tuple[bytes, str, str]:
+    """Decode base64 logo payload and verify PNG/JPEG/WebP magic bytes."""
+    raw_str = data_base64.strip()
+    if raw_str.startswith("data:") and "," in raw_str:
+        raw_str = raw_str.split(",", 1)[1]
+    try:
+        raw_bytes = base64.b64decode(raw_str, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 image payload.") from exc
+
+    if not raw_bytes or len(raw_bytes) > _MAX_LOGO_BYTES:
+        raise HTTPException(
+            status_code=400, detail="Logo file must be between 1 byte and 1 MB."
+        )
+
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return raw_bytes, ".png", "image/png"
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return raw_bytes, ".jpg", "image/jpeg"
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return raw_bytes, ".webp", "image/webp"
+
+    raise HTTPException(
+        status_code=400,
+        detail="Unsupported image format. Please upload a PNG, JPEG, or WebP image.",
+    )
+
+
+def _find_logo_file(branding_dir: Path) -> tuple[Path, str] | None:
+    """Locate the currently stored logo file and its MIME type."""
+    for ext, mime in _LOGO_MIME_BY_EXT.items():
+        candidate = branding_dir / f"logo{ext}"
+        if candidate.is_file():
+            return candidate, mime
+    return None
+
+
+def _clear_logo_files(branding_dir: Path) -> None:
+    """Remove any stored logo files from branding_dir."""
+    for ext in _LOGO_MIME_BY_EXT:
+        candidate = branding_dir / f"logo{ext}"
+        if candidate.exists():
+            candidate.unlink()
 
 
 def _mask_secret(value: str) -> str:
@@ -327,6 +418,98 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         if not job:
             raise HTTPException(status_code=404, detail="Crawl job not found.")
         return {"job": job}
+
+    branding_dir = cfg.db_path.parent / "branding"
+
+    @app.get("/api/branding")
+    async def public_branding():
+        with get_connection(cfg.db_path) as conn:
+            appearance = get_appearance(conn)
+        has_css = bool(appearance.get("custom_css", "").strip()) or (
+            cfg.db_path.parent / "custom.css"
+        ).is_file()
+        public_copy = dict(appearance)
+        public_copy.pop("custom_css", None)
+        public_copy["has_custom_css"] = has_css
+        return {"appearance": public_copy}
+
+    @app.get("/api/branding/logo", include_in_schema=False)
+    async def get_branding_logo():
+        found = _find_logo_file(branding_dir)
+        if not found:
+            raise HTTPException(status_code=404, detail="No custom logo uploaded.")
+        logo_path, mime = found
+        return Response(
+            content=logo_path.read_bytes(),
+            media_type=mime,
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'",
+                "Cache-Control": "public, max-age=300",
+            },
+        )
+
+    @app.get("/api/branding/custom.css", include_in_schema=False)
+    async def get_branding_custom_css():
+        with get_connection(cfg.db_path) as conn:
+            appearance = get_appearance(conn)
+        parts: list[str] = []
+        dropin_css = cfg.db_path.parent / "custom.css"
+        if dropin_css.is_file():
+            parts.append(dropin_css.read_text(encoding="utf-8", errors="ignore")[:15_000])
+        stored_css = str(appearance.get("custom_css", "")).strip()
+        if stored_css:
+            parts.append(stored_css)
+        return Response(
+            content="\n".join(parts),
+            media_type="text/css; charset=utf-8",
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.get("/api/admin/branding", dependencies=[Depends(require_admin)])
+    async def admin_get_branding():
+        with get_connection(cfg.db_path) as conn:
+            appearance = get_appearance(conn)
+        return {"appearance": appearance, "presets": APPEARANCE_PRESETS}
+
+    @app.put("/api/admin/branding", dependencies=[Depends(require_admin)])
+    async def admin_update_branding(body: AppearanceUpdateRequest):
+        patch = body.model_dump(exclude_unset=True)
+        try:
+            with get_connection(cfg.db_path) as conn:
+                updated = update_appearance(conn, patch)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"appearance": updated}
+
+    @app.post("/api/admin/branding/reset", dependencies=[Depends(require_admin)])
+    async def admin_reset_branding():
+        _clear_logo_files(branding_dir)
+        with get_connection(cfg.db_path) as conn:
+            fresh = reset_appearance(conn)
+        return {"appearance": fresh}
+
+    @app.post("/api/admin/branding/logo", dependencies=[Depends(require_admin)])
+    async def admin_upload_logo(body: LogoUploadRequest):
+        raw_bytes, ext, _mime = _decode_and_validate_logo(body.data_base64)
+        branding_dir.mkdir(parents=True, exist_ok=True)
+        _clear_logo_files(branding_dir)
+        target = branding_dir / f"logo{ext}"
+        target.write_bytes(raw_bytes)
+        logo_url = f"/api/branding/logo?v={int(time.time())}"
+        with get_connection(cfg.db_path) as conn:
+            updated = update_appearance(conn, {"logo_url": logo_url})
+        return {"logo_url": logo_url, "appearance": updated}
+
+    @app.delete("/api/admin/branding/logo", dependencies=[Depends(require_admin)])
+    async def admin_delete_logo():
+        _clear_logo_files(branding_dir)
+        with get_connection(cfg.db_path) as conn:
+            updated = update_appearance(conn, {"logo_url": ""})
+        return {"deleted": True, "appearance": updated}
 
     return app
 

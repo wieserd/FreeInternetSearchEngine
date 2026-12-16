@@ -6,20 +6,22 @@
   <meta name="referrer" content="no-referrer">
   <title>FreeInternetSearchEngine — Free Web Search for Schools &amp; Organizations</title>
   <link rel="stylesheet" href="/static/styles.css">
+  <link id="fise-custom-css" rel="stylesheet" href="/api/branding/custom.css">
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="nav.skip_to_main">Skip to main content</a>
 
   <header class="topbar">
     <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true">F</span>
-      <span>FreeInternetSearchEngine</span>
+      <img id="brand-logo" class="brand-logo hidden" alt="">
+      <span id="brand-mark" class="brand-mark" aria-hidden="true">F</span>
+      <span id="brand-name">FreeInternetSearchEngine</span>
     </a>
     <div class="topbar-badges">
       <span class="pill pill-safe" data-i18n="nav.safesearch_locked" data-i18n-title="nav.safesearch_title" title="SafeSearch is locked strictly at the server">
         SafeSearch: Strictly Enforced
       </span>
-      <span class="pill" data-i18n="nav.no_tracking">No Ads &bull; No Tracking</span>
+      <span id="privacy-pill" class="pill" data-i18n="nav.no_tracking">No Ads &bull; No Tracking</span>
       <span id="provider-pill" class="pill pill-info">Index: Loading…</span>
 
       <div class="a11y-wrap">
@@ -76,8 +78,8 @@
 
   <main id="main-content" class="main-wrap">
     <section id="hero" class="hero">
-      <h1 data-i18n="hero.title">FreeInternetSearchEngine</h1>
-      <p class="hero-subtitle" data-i18n="hero.subtitle">
+      <h1 id="hero-title" data-i18n="hero.title">FreeInternetSearchEngine</h1>
+      <p id="hero-subtitle" class="hero-subtitle" data-i18n="hero.subtitle">
         A free web search for schools, organizations, etc. Search your curated local index alongside independent web sources—with zero Google dependency and strict SafeSearch protection.
       </p>
 
@@ -113,7 +115,7 @@
         </select>
       </div>
 
-      <div class="quick-topics" aria-label="Sample searches">
+      <div id="quick-topics" class="quick-topics" aria-label="Sample searches">
         <button type="button" class="topic-chip" data-query="Photosynthesis">Photosynthesis</button>
         <button type="button" class="topic-chip" data-query="arXiv">arXiv</button>
         <button type="button" class="topic-chip" data-query="Solar System">Solar System</button>
@@ -130,12 +132,13 @@
   </main>
 
   <footer class="footer">
-    <span data-i18n="footer.tagline">FreeInternetSearchEngine &bull; A free web search for schools, organizations, etc.</span>
+    <span id="footer-tagline" data-i18n="footer.tagline">FreeInternetSearchEngine &bull; A free web search for schools, organizations, etc.</span>
     <span id="footer-index-count" data-i18n="footer.ready">Curated index ready</span>
   </footer>
 
   <script src="/static/i18n.js"></script>
   <script src="/static/a11y.js"></script>
+  <script src="/static/branding.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

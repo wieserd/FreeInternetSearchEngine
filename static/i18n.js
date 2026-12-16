@@ -66,6 +66,7 @@
       "admin.tab_policy": "SafeSearch & Access Policy",
       "admin.tab_providers": "Independent Web Index",
       "admin.tab_crawler": "Custom Crawler & Local Index",
+      "admin.tab_branding": "Appearance & Branding",
       "admin.stat_pages": "Indexed Local Pages",
       "admin.stat_searches": "Total Searches",
       "admin.stat_blocked": "SafeSearch Blocks",
@@ -76,6 +77,7 @@
       "admin.test_provider": "Test Provider Connection",
       "admin.start_crawl": "Start Crawl Job",
       "admin.add_page": "Add to Local Index",
+      "admin.save_branding": "Save Appearance",
     },
     de: {
       "nav.safesearch_locked": "SafeSearch: Strikt aktiv",
@@ -141,6 +143,7 @@
       "admin.tab_policy": "SafeSearch & Zugriffsregeln",
       "admin.tab_providers": "Unabhängiger Web-Index",
       "admin.tab_crawler": "Eigener Crawler & Lokaler Index",
+      "admin.tab_branding": "Design & Branding",
       "admin.stat_pages": "Indexierte lokale Seiten",
       "admin.stat_searches": "Suchanfragen gesamt",
       "admin.stat_blocked": "SafeSearch-Blockierungen",
@@ -151,6 +154,7 @@
       "admin.test_provider": "Anbieterverbindung testen",
       "admin.start_crawl": "Crawl-Auftrag starten",
       "admin.add_page": "Zum lokalen Index hinzufügen",
+      "admin.save_branding": "Design speichern",
     },
     es: {
       "nav.safesearch_locked": "SafeSearch: Estrictamente activo",
@@ -216,6 +220,7 @@
       "admin.tab_policy": "SafeSearch y acceso",
       "admin.tab_providers": "Índice web independiente",
       "admin.tab_crawler": "Rastreador e Índice Local",
+      "admin.tab_branding": "Apariencia y Marca",
       "admin.stat_pages": "Páginas locales indexadas",
       "admin.stat_searches": "Búsquedas totales",
       "admin.stat_blocked": "Bloqueos SafeSearch",
@@ -226,6 +231,7 @@
       "admin.test_provider": "Probar conexión",
       "admin.start_crawl": "Iniciar rastreo",
       "admin.add_page": "Añadir al Índice Local",
+      "admin.save_branding": "Guardar apariencia",
     },
     fr: {
       "nav.safesearch_locked": "SafeSearch : Strictement activé",
@@ -291,6 +297,7 @@
       "admin.tab_policy": "SafeSearch & Accès",
       "admin.tab_providers": "Index Web Indépendant",
       "admin.tab_crawler": "Indexeur & Index Local",
+      "admin.tab_branding": "Apparence & Marque",
       "admin.stat_pages": "Pages locales indexées",
       "admin.stat_searches": "Recherches totales",
       "admin.stat_blocked": "Blocages SafeSearch",
@@ -301,6 +308,7 @@
       "admin.test_provider": "Tester la connexion",
       "admin.start_crawl": "Lancer l'indexation",
       "admin.add_page": "Ajouter à l'Index Local",
+      "admin.save_branding": "Enregistrer l'apparence",
     },
   };
 

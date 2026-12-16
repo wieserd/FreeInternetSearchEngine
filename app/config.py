@@ -174,3 +174,73 @@ def default_policy(settings: AppSettings) -> dict:
         "allowed_domains": list(DEFAULT_ALLOWED_DOMAINS),
         "custom_blocked_keywords": [],
     }
+
+
+APPEARANCE_PRESETS: dict[str, dict[str, str]] = {
+    "classic_blue": {
+        "label": "Classic Blue",
+        "primary_color": "#2563eb",
+        "bg_color": "#f6f8fc",
+        "surface_color": "#ffffff",
+        "link_color": "#1e40af",
+    },
+    "forest_green": {
+        "label": "Forest Green",
+        "primary_color": "#047857",
+        "bg_color": "#f3f8f5",
+        "surface_color": "#ffffff",
+        "link_color": "#065f46",
+    },
+    "warm_academic": {
+        "label": "Warm Academic",
+        "primary_color": "#b45309",
+        "bg_color": "#faf7f2",
+        "surface_color": "#fffdf9",
+        "link_color": "#92400e",
+    },
+    "minimal_slate": {
+        "label": "Minimal Slate",
+        "primary_color": "#334155",
+        "bg_color": "#f8fafc",
+        "surface_color": "#ffffff",
+        "link_color": "#0f172a",
+    },
+    "crimson_campus": {
+        "label": "Crimson Campus",
+        "primary_color": "#9f1239",
+        "bg_color": "#fdf6f7",
+        "surface_color": "#ffffff",
+        "link_color": "#881337",
+    },
+}
+
+
+def default_appearance() -> dict:
+    """Return default no-code branding and appearance configuration."""
+    return {
+        "site_name": "FreeInternetSearchEngine",
+        "page_title": "FreeInternetSearchEngine — Free Web Search for Schools & Organizations",
+        "hero_title": "FreeInternetSearchEngine",
+        "hero_subtitle": "",
+        "footer_text": "",
+        "brand_mark_text": "F",
+        "logo_url": "",
+        "preset": "classic_blue",
+        "primary_color": "#2563eb",
+        "bg_color": "#f6f8fc",
+        "surface_color": "#ffffff",
+        "link_color": "#1e40af",
+        "corner_style": "rounded",
+        "density": "comfortable",
+        "show_quick_topics": True,
+        "show_privacy_badges": True,
+        "show_hero_subtitle": True,
+        "quick_topics": [
+            "Photosynthesis",
+            "arXiv",
+            "Solar System",
+            "Pythagorean Theorem",
+            "How the Internet Works",
+        ],
+        "custom_css": "",
+    }

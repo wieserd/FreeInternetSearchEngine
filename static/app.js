@@ -8,7 +8,7 @@
   const modeTabsContainer = document.getElementById("mode-tabs");
   const modeButtons = Array.from(document.querySelectorAll(".mode-tab"));
   const resultLangSelect = document.getElementById("result-lang-select");
-  const topicChips = Array.from(document.querySelectorAll(".topic-chip"));
+  const quickTopicsContainer = document.getElementById("quick-topics");
   const resultsSection = document.getElementById("results-section");
   const statusBanner = document.getElementById("status-banner");
   const resultsMeta = document.getElementById("results-meta");
@@ -331,11 +331,13 @@
     });
   }
 
-  topicChips.forEach((chip) => {
-    chip.addEventListener("click", () => {
+  if (quickTopicsContainer) {
+    quickTopicsContainer.addEventListener("click", (event) => {
+      const chip = event.target.closest(".topic-chip");
+      if (!chip) return;
       executeSearch(chip.dataset.query || "");
     });
-  });
+  }
 
   document.addEventListener("fise:lang-change", () => {
     renderPolicyIndicators(lastPolicyData);

@@ -12,11 +12,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from app.config import AppSettings, default_policy
+from app.config import AppSettings, APPEARANCE_PRESETS, default_appearance, default_policy
 
 SNIPPET_START_SENTINEL = "\x02"
 SNIPPET_END_SENTINEL = "\x03"
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_CLOSE_STYLE_RE = re.compile(r"</\s*style", re.IGNORECASE)
 
 
 def utc_now_iso() -> str:
@@ -138,6 +140,16 @@ def init_db(db_path: Path | str, settings: AppSettings | None = None) -> None:
             conn.execute(
                 "INSERT INTO settings (key, value_json) VALUES (?, ?)",
                 ("policy", json.dumps(default_policy(cfg))),
+            )
+
+        # Initialize default appearance if missing
+        app_row = conn.execute(
+            "SELECT value_json FROM settings WHERE key = 'appearance'"
+        ).fetchone()
+        if app_row is None:
+            conn.execute(
+                "INSERT INTO settings (key, value_json) VALUES (?, ?)",
+                ("appearance", json.dumps(default_appearance())),
             )
 
         # Initialize privacy-safe aggregate counters
@@ -427,6 +439,102 @@ def update_policy(
         (json.dumps(current),),
     )
     return current
+
+
+def get_appearance(conn: sqlite3.Connection) -> dict:
+    """Load the runtime appearance configuration merged with defaults."""
+    base = default_appearance()
+    row = conn.execute("SELECT value_json FROM settings WHERE key = 'appearance'").fetchone()
+    if row:
+        try:
+            stored = json.loads(row["value_json"])
+            if isinstance(stored, dict):
+                base.update(stored)
+        except json.JSONDecodeError:
+            pass
+    return base
+
+
+def update_appearance(conn: sqlite3.Connection, patch: dict) -> dict:
+    """Validate and persist appearance/branding updates."""
+    current = get_appearance(conn)
+    color_keys = ("primary_color", "bg_color", "surface_color", "link_color")
+    text_limits = {
+        "site_name": 80,
+        "page_title": 140,
+        "hero_title": 120,
+        "hero_subtitle": 400,
+        "footer_text": 200,
+        "brand_mark_text": 3,
+        "logo_url": 300,
+    }
+    bool_keys = ("show_quick_topics", "show_privacy_badges", "show_hero_subtitle")
+
+    for key, value in patch.items():
+        if value is None:
+            continue
+        if key in color_keys:
+            val_str = str(value).strip()
+            if not _HEX_COLOR_RE.match(val_str):
+                raise ValueError(f"Invalid hex color for '{key}': expected #RRGGBB.")
+            current[key] = val_str.lower()
+        elif key == "preset":
+            preset_str = str(value).strip()
+            if preset_str in APPEARANCE_PRESETS or preset_str == "custom":
+                current["preset"] = preset_str
+        elif key == "corner_style":
+            if value in ("sharp", "rounded", "pill"):
+                current["corner_style"] = value
+        elif key == "density":
+            if value in ("compact", "comfortable"):
+                current["density"] = value
+        elif key in text_limits:
+            cleaned = str(value).strip()[: text_limits[key]]
+            if key == "site_name" and not cleaned:
+                cleaned = "FreeInternetSearchEngine"
+            if key == "brand_mark_text" and not cleaned:
+                cleaned = "F"
+            current[key] = cleaned
+        elif key in bool_keys:
+            current[key] = bool(value)
+        elif key == "quick_topics":
+            if isinstance(value, list):
+                topics: list[str] = []
+                seen: set[str] = set()
+                for item in value:
+                    topic = " ".join(str(item).split())[:80]
+                    if topic and topic.lower() not in seen:
+                        seen.add(topic.lower())
+                        topics.append(topic)
+                    if len(topics) >= 12:
+                        break
+                current["quick_topics"] = topics
+        elif key == "custom_css":
+            css_str = str(value)[:15_000]
+            css_str = _CLOSE_STYLE_RE.sub("/* blocked */", css_str)
+            current["custom_css"] = css_str
+
+    conn.execute(
+        """
+        INSERT INTO settings (key, value_json) VALUES ('appearance', ?)
+        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
+        """,
+        (json.dumps(current),),
+    )
+    return current
+
+
+def reset_appearance(conn: sqlite3.Connection) -> dict:
+    """Restore default appearance settings in SQLite."""
+    fresh = default_appearance()
+    conn.execute(
+        """
+        INSERT INTO settings (key, value_json) VALUES ('appearance', ?)
+        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
+        """,
+        (json.dumps(fresh),),
+    )
+    return fresh
 
 
 def get_cached_search(
