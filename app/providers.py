@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -360,6 +362,428 @@ class WikipediaProvider:
             status="ok",
             results=results,
         )
+
+
+def reconstruct_openalex_abstract(inverted_index: dict | None, max_chars: int = 360) -> str:
+    """Reconstruct readable abstract text from OpenAlex's inverted_index map."""
+    if not inverted_index or not isinstance(inverted_index, dict):
+        return ""
+    pairs: list[tuple[int, str]] = []
+    for word, positions in inverted_index.items():
+        if not isinstance(positions, list):
+            continue
+        for pos in positions:
+            if isinstance(pos, int) and pos >= 0:
+                pairs.append((pos, str(word)))
+    if not pairs:
+        return ""
+    pairs.sort(key=lambda item: item[0])
+    text = " ".join(word for _, word in pairs)
+    if len(text) > max_chars:
+        text = text[: max_chars - 1].rsplit(" ", 1)[0] + "…"
+    return text
+
+
+class ArxivProvider:
+    """Free, zero-key arXiv Atom API provider for preprints across STEM & CS."""
+
+    name = "arxiv"
+    label = "arXiv"
+    endpoint = "https://export.arxiv.org/api/query"
+
+    async def search(
+        self, query: str, limit: int = 8, lang: str = "any"
+    ) -> ProviderResponse:
+        params = {
+            "search_query": f"all:{query}",
+            "start": "0",
+            "max_results": str(max(1, min(15, limit))),
+            "sortBy": "relevance",
+        }
+        headers = {"User-Agent": "FreeInternetSearchEngine/1.0 (https://github.com/wieserd/FreeInternetSearchEngine)"}
+        try:
+            async with httpx.AsyncClient(
+                timeout=10.0, headers=headers, follow_redirects=True
+            ) as client:
+                resp = await client.get(self.endpoint, params=params)
+                resp.raise_for_status()
+                xml_text = resp.text
+        except Exception as exc:
+            return ProviderResponse(
+                provider=self.name,
+                provider_label=self.label,
+                status="error",
+                results=[],
+                message=f"arXiv request failed: {exc}",
+            )
+
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError as exc:
+            return ProviderResponse(
+                provider=self.name,
+                provider_label=self.label,
+                status="error",
+                results=[],
+                message=f"arXiv XML parse failed: {exc}",
+            )
+
+        atom_ns = "{http://www.w3.org/2005/Atom}"
+        arxiv_ns = "{http://arxiv.org/schemas/atom}"
+        results: list[dict] = []
+
+        for idx, entry in enumerate(root.findall(f"{atom_ns}entry")[:limit], start=1):
+            title_el = entry.find(f"{atom_ns}title")
+            id_el = entry.find(f"{atom_ns}id")
+            summary_el = entry.find(f"{atom_ns}summary")
+            published_el = entry.find(f"{atom_ns}published")
+
+            title = " ".join((title_el.text or "").split()) if title_el is not None else ""
+            raw_url = (id_el.text or "").strip() if id_el is not None else ""
+            if not title or not raw_url:
+                continue
+            if raw_url.startswith("http://"):
+                raw_url = "https://" + raw_url[7:]
+
+            pdf_url = ""
+            for link_el in entry.findall(f"{atom_ns}link"):
+                if link_el.attrib.get("title") == "pdf" or link_el.attrib.get("type") == "application/pdf":
+                    pdf_url = str(link_el.attrib.get("href", "")).strip()
+                    if pdf_url.startswith("http://"):
+                        pdf_url = "https://" + pdf_url[7:]
+                    break
+
+            authors = [
+                " ".join((a.findtext(f"{atom_ns}name") or "").split())
+                for a in entry.findall(f"{atom_ns}author")
+            ]
+            authors = [a for a in authors if a][:6]
+
+            pub_raw = (published_el.text or "").strip() if published_el is not None else ""
+            year = pub_raw[:4] if len(pub_raw) >= 4 and pub_raw[:4].isdigit() else ""
+
+            primary_cat = entry.find(f"{arxiv_ns}primary_category")
+            cat_term = primary_cat.attrib.get("term", "") if primary_cat is not None else ""
+            venue = f"arXiv ({cat_term})" if cat_term else "arXiv"
+
+            summary_raw = " ".join((summary_el.text or "").split()) if summary_el is not None else ""
+            if len(summary_raw) > 320:
+                summary_raw = summary_raw[:317].rsplit(" ", 1)[0] + "…"
+
+            results.append(
+                {
+                    "title": title,
+                    "url": raw_url,
+                    "canonical_url": raw_url,
+                    "domain": "arxiv.org",
+                    "snippet": clean_external_snippet(summary_raw),
+                    "source_label": "arXiv",
+                    "source_type": "academic",
+                    "rank": idx,
+                    "academic": {
+                        "authors": authors,
+                        "year": year,
+                        "venue": venue,
+                        "pdf_url": pdf_url,
+                        "citations": None,
+                    },
+                }
+            )
+
+        return ProviderResponse(
+            provider=self.name,
+            provider_label=self.label,
+            status="ok",
+            results=results,
+        )
+
+
+class OpenAlexProvider:
+    """Free, zero-key OpenAlex API provider covering 250M+ scholarly works."""
+
+    name = "openalex"
+    label = "OpenAlex"
+    endpoint = "https://api.openalex.org/works"
+
+    async def search(
+        self, query: str, limit: int = 8, lang: str = "any"
+    ) -> ProviderResponse:
+        clean_lang = normalize_lang(lang)
+        params = {
+            "search": query,
+            "per-page": str(max(1, min(15, limit))),
+            "mailto": "freeinternetsearchengine@example.org",
+        }
+        if clean_lang != "any":
+            params["filter"] = f"language:{clean_lang}"
+
+        headers = {"User-Agent": "FreeInternetSearchEngine/1.0 (https://github.com/wieserd/FreeInternetSearchEngine)"}
+        try:
+            async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
+                resp = await client.get(self.endpoint, params=params)
+                resp.raise_for_status()
+                payload = resp.json()
+        except Exception as exc:
+            return ProviderResponse(
+                provider=self.name,
+                provider_label=self.label,
+                status="error",
+                results=[],
+                message=f"OpenAlex request failed: {exc}",
+            )
+
+        items = payload.get("results", [])
+        results: list[dict] = []
+        for idx, item in enumerate(items[:limit], start=1):
+            title = " ".join(str(item.get("display_name") or item.get("title") or "").split())
+            if not title:
+                continue
+
+            primary_loc = item.get("primary_location") or {}
+            best_oa = item.get("best_oa_location") or {}
+            oa_info = item.get("open_access") or {}
+
+            url = (
+                primary_loc.get("landing_page_url")
+                or item.get("doi")
+                or oa_info.get("oa_url")
+                or item.get("id")
+                or ""
+            )
+            url = str(url).strip()
+            if not url:
+                continue
+
+            pdf_url = str(
+                best_oa.get("pdf_url")
+                or primary_loc.get("pdf_url")
+                or oa_info.get("oa_url")
+                or ""
+            ).strip()
+
+            authors: list[str] = []
+            for auth in (item.get("authorships") or [])[:6]:
+                name = ((auth.get("author") or {}).get("display_name") or "").strip()
+                if name:
+                    authors.append(name)
+
+            year_val = item.get("publication_year")
+            year = str(year_val) if year_val else ""
+            source_obj = primary_loc.get("source") or {}
+            venue = str(source_obj.get("display_name") or "OpenAlex").strip()
+            citations = item.get("cited_by_count")
+
+            abstract_text = reconstruct_openalex_abstract(
+                item.get("abstract_inverted_index")
+            )
+            if not abstract_text:
+                abstract_text = f"Published in {venue}" + (f" ({year})" if year else "")
+
+            results.append(
+                {
+                    "title": title,
+                    "url": url,
+                    "canonical_url": url,
+                    "domain": extract_domain(url),
+                    "snippet": clean_external_snippet(abstract_text),
+                    "source_label": "OpenAlex",
+                    "source_type": "academic",
+                    "rank": idx,
+                    "academic": {
+                        "authors": authors,
+                        "year": year,
+                        "venue": venue,
+                        "pdf_url": pdf_url,
+                        "citations": int(citations) if isinstance(citations, int) else None,
+                    },
+                }
+            )
+
+        return ProviderResponse(
+            provider=self.name,
+            provider_label=self.label,
+            status="ok",
+            results=results,
+        )
+
+
+class PubMedProvider:
+    """Free, zero-key NCBI PubMed API provider for biomedical & life sciences."""
+
+    name = "pubmed"
+    label = "PubMed"
+    esearch_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+    esummary_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
+
+    async def search(
+        self, query: str, limit: int = 8, lang: str = "any"
+    ) -> ProviderResponse:
+        headers = {"User-Agent": "FreeInternetSearchEngine/1.0 (https://github.com/wieserd/FreeInternetSearchEngine)"}
+        try:
+            async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
+                search_resp = await client.get(
+                    self.esearch_url,
+                    params={
+                        "db": "pubmed",
+                        "retmode": "json",
+                        "retmax": str(max(1, min(12, limit))),
+                        "sort": "relevance",
+                        "term": query,
+                    },
+                )
+                search_resp.raise_for_status()
+                id_list = (
+                    search_resp.json().get("esearchresult", {}).get("idlist", [])
+                )
+                if not id_list:
+                    return ProviderResponse(
+                        provider=self.name,
+                        provider_label=self.label,
+                        status="ok",
+                        results=[],
+                    )
+
+                sum_resp = await client.get(
+                    self.esummary_url,
+                    params={
+                        "db": "pubmed",
+                        "retmode": "json",
+                        "id": ",".join(id_list[:limit]),
+                    },
+                )
+                sum_resp.raise_for_status()
+                sum_data = sum_resp.json().get("result", {})
+        except Exception as exc:
+            return ProviderResponse(
+                provider=self.name,
+                provider_label=self.label,
+                status="error",
+                results=[],
+                message=f"PubMed request failed: {exc}",
+            )
+
+        results: list[dict] = []
+        for idx, pmid in enumerate(id_list[:limit], start=1):
+            item = sum_data.get(str(pmid))
+            if not isinstance(item, dict):
+                continue
+            title = " ".join(str(item.get("title") or "").split()).rstrip(".")
+            if not title:
+                continue
+            url = f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
+            pubdate = str(item.get("pubdate") or "").strip()
+            year_match = re.search(r"\b(19|20)\d{2}\b", pubdate)
+            year = year_match.group(0) if year_match else ""
+            venue = str(item.get("fulljournalname") or item.get("source") or "PubMed").strip()
+            authors = [
+                str(a.get("name") or "").strip()
+                for a in (item.get("authors") or [])[:6]
+                if isinstance(a, dict) and a.get("name")
+            ]
+            snippet_txt = f"{venue} — {pubdate}".strip(" —")
+            results.append(
+                {
+                    "title": title,
+                    "url": url,
+                    "canonical_url": url,
+                    "domain": "pubmed.ncbi.nlm.nih.gov",
+                    "snippet": clean_external_snippet(snippet_txt),
+                    "source_label": "PubMed",
+                    "source_type": "academic",
+                    "rank": idx,
+                    "academic": {
+                        "authors": authors,
+                        "year": year,
+                        "venue": venue,
+                        "pdf_url": "",
+                        "citations": None,
+                    },
+                }
+            )
+
+        return ProviderResponse(
+            provider=self.name,
+            provider_label=self.label,
+            status="ok",
+            results=results,
+        )
+
+
+class AcademicMetaProvider:
+    """Queries arXiv, OpenAlex, and PubMed concurrently and merges unique papers."""
+
+    name = "academic"
+    label = "Academic (arXiv, OpenAlex, PubMed)"
+
+    def __init__(self) -> None:
+        self.sources = [ArxivProvider(), OpenAlexProvider(), PubMedProvider()]
+
+    async def search(
+        self, query: str, limit: int = 15, lang: str = "any"
+    ) -> ProviderResponse:
+        per_source = max(3, min(8, (limit + 2) // 2))
+        responses = await asyncio.gather(
+            *(src.search(query, limit=per_source, lang=lang) for src in self.sources),
+            return_exceptions=True,
+        )
+
+        buckets: list[list[dict]] = []
+        ok_count = 0
+        errors: list[str] = []
+        for res in responses:
+            if isinstance(res, Exception):
+                errors.append(str(res))
+                continue
+            if res.status == "ok":
+                ok_count += 1
+                buckets.append(res.results)
+            elif res.message:
+                errors.append(res.message)
+
+        if ok_count == 0:
+            return ProviderResponse(
+                provider=self.name,
+                provider_label=self.label,
+                status="error",
+                results=[],
+                message="; ".join(errors) or "All academic sources failed.",
+            )
+
+        merged: list[dict] = []
+        seen_urls: set[str] = set()
+        seen_titles: set[str] = set()
+        max_len = max((len(b) for b in buckets), default=0)
+
+        for i in range(max_len):
+            for bucket in buckets:
+                if i >= len(bucket):
+                    continue
+                item = bucket[i]
+                norm_url = item["url"].rstrip("/").lower()
+                norm_title = re.sub(r"\W+", "", item["title"].lower())
+                if norm_url in seen_urls or (norm_title and norm_title in seen_titles):
+                    continue
+                seen_urls.add(norm_url)
+                if norm_title:
+                    seen_titles.add(norm_title)
+                merged.append(item)
+                if len(merged) >= limit:
+                    break
+            if len(merged) >= limit:
+                break
+
+        return ProviderResponse(
+            provider=self.name,
+            provider_label=self.label,
+            status="ok",
+            results=merged,
+            message="; ".join(errors) if errors else "",
+        )
+
+
+def get_academic_provider() -> AcademicMetaProvider:
+    """Return the combined free academic search provider."""
+    return AcademicMetaProvider()
 
 
 def get_provider(

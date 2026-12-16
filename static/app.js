@@ -115,6 +115,30 @@
     activeSuggestionIdx = -1;
   }
 
+  function formatCitation(item, style) {
+    const acad = item.academic || {};
+    const authors = Array.isArray(acad.authors) && acad.authors.length
+      ? acad.authors
+      : [item.domain || "Author"];
+    const authorStr = authors.join(", ");
+    const year = acad.year || "n.d.";
+    const title = item.title || "Untitled";
+    const venue = acad.venue || item.source_label || item.domain || "Web";
+    const url = item.url || "";
+
+    if (style === "mla") {
+      return `${authorStr}. "${title}." ${venue}, ${year}, ${url}.`;
+    }
+    if (style === "bibtex") {
+      const slug = (authors[0].split(/\s+/).pop() || "ref")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      const key = `${slug || "ref"}${year}`;
+      return `@article{${key},\n  title={${title}},\n  author={${authors.join(" and ")}},\n  journal={${venue}},\n  year={${year}},\n  url={${url}}\n}`;
+    }
+    return `${authorStr} (${year}). ${title}. ${venue}. ${url}`;
+  }
+
   function renderResults(data) {
     lastSearchData = data;
     hero.classList.add("compact");
@@ -133,6 +157,8 @@
         t("results.provider_fallback", { msg: data.provider_message }),
         "warn"
       );
+    } else if (data.did_you_mean) {
+      showBanner(t("results.did_you_mean", { term: data.did_you_mean }), "");
     } else if (data.filtered_count > 0) {
       showBanner(t("results.filtered", { count: data.filtered_count }), "");
     } else {
@@ -161,17 +187,48 @@
     }
 
     const cardsHtml = data.results
-      .map((item) => {
+      .map((item, idx) => {
         const domain = item.domain || "web";
         const initial = escapeHtml(domain.charAt(0).toUpperCase() || "W");
         const safeUrl = escapeHtml(item.url);
         const safeTitle = escapeHtml(item.title);
-        const badgeClass = item.source_type === "local" ? "local" : "web";
+        const badgeClass =
+          item.source_type === "local"
+            ? "local"
+            : item.source_type === "academic"
+            ? "academic"
+            : "web";
         const safeBadge = escapeHtml(item.source_label || "Web");
         const snippetHtml = sanitizeSnippetHtml(item.snippet || "");
 
+        const acad = item.academic || null;
+        let academicMetaHtml = "";
+        let pdfActionHtml = "";
+        if (acad) {
+          const metaParts = [];
+          if (Array.isArray(acad.authors) && acad.authors.length) {
+            const extra = acad.authors.length > 3 ? " et al." : "";
+            metaParts.push(escapeHtml(acad.authors.slice(0, 3).join(", ") + extra));
+          }
+          if (acad.year) metaParts.push(escapeHtml(acad.year));
+          if (acad.venue) metaParts.push(escapeHtml(acad.venue));
+          if (typeof acad.citations === "number") {
+            metaParts.push(escapeHtml(t("results.citations_count", { count: acad.citations })));
+          }
+          if (metaParts.length) {
+            academicMetaHtml = `<div class="academic-meta">${metaParts
+              .map((p) => `<span>${p}</span>`)
+              .join("")}</div>`;
+          }
+          if (acad.pdf_url) {
+            pdfActionHtml = `<a class="pdf-link" href="${escapeHtml(acad.pdf_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("results.pdf"))}</a>`;
+          }
+        }
+
+        const defaultCite = escapeHtml(formatCitation(item, "apa"));
+
         return `
-          <article class="result-card">
+          <article class="result-card" data-result-idx="${idx}">
             <div class="result-header">
               <div class="result-domain-wrap">
                 <span class="domain-avatar" aria-hidden="true">${initial}</span>
@@ -180,7 +237,23 @@
               <span class="source-badge ${badgeClass}">${safeBadge}</span>
             </div>
             <a class="result-title" href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeTitle}</a>
+            ${academicMetaHtml}
             <p class="result-snippet">${snippetHtml}</p>
+            <div class="result-actions">
+              ${pdfActionHtml}
+              <button type="button" class="cite-btn" data-cite-toggle="${idx}">${escapeHtml(t("results.cite"))}</button>
+            </div>
+            <div class="cite-box hidden" id="cite-box-${idx}">
+              <div class="cite-tabs">
+                <div class="cite-tab-group">
+                  <button type="button" class="cite-tab active" data-cite-style="apa" data-idx="${idx}">APA</button>
+                  <button type="button" class="cite-tab" data-cite-style="mla" data-idx="${idx}">MLA</button>
+                  <button type="button" class="cite-tab" data-cite-style="bibtex" data-idx="${idx}">BibTeX</button>
+                </div>
+                <button type="button" class="cite-tab" data-cite-copy="${idx}">${escapeHtml(t("results.copy"))}</button>
+              </div>
+              <pre class="cite-pre" id="cite-pre-${idx}">${defaultCite}</pre>
+            </div>
           </article>
         `;
       })
@@ -339,6 +412,50 @@
     });
   }
 
+  resultsList.addEventListener("click", async (event) => {
+    const toggleBtn = event.target.closest("[data-cite-toggle]");
+    if (toggleBtn) {
+      const idx = toggleBtn.getAttribute("data-cite-toggle");
+      const box = document.getElementById(`cite-box-${idx}`);
+      if (box) box.classList.toggle("hidden");
+      return;
+    }
+
+    const styleBtn = event.target.closest("[data-cite-style]");
+    if (styleBtn && lastSearchData && lastSearchData.results) {
+      const idx = Number(styleBtn.getAttribute("data-idx"));
+      const style = styleBtn.getAttribute("data-cite-style") || "apa";
+      const item = lastSearchData.results[idx];
+      const box = document.getElementById(`cite-box-${idx}`);
+      const pre = document.getElementById(`cite-pre-${idx}`);
+      if (item && box && pre) {
+        box
+          .querySelectorAll("[data-cite-style]")
+          .forEach((b) => b.classList.toggle("active", b === styleBtn));
+        pre.textContent = formatCitation(item, style);
+      }
+      return;
+    }
+
+    const copyBtn = event.target.closest("[data-cite-copy]");
+    if (copyBtn) {
+      const idx = copyBtn.getAttribute("data-cite-copy");
+      const pre = document.getElementById(`cite-pre-${idx}`);
+      if (pre && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(pre.textContent || "");
+          const orig = t("results.copy");
+          copyBtn.textContent = t("results.copied");
+          setTimeout(() => {
+            copyBtn.textContent = orig;
+          }, 1500);
+        } catch (_err) {
+          // Clipboard access denied; user can still copy manually
+        }
+      }
+    }
+  });
+
   document.addEventListener("fise:lang-change", () => {
     renderPolicyIndicators(lastPolicyData);
     if (lastSearchData) {
@@ -351,7 +468,7 @@
     const q = params.get("q") || "";
     const m = params.get("mode");
     const lang = params.get("lang");
-    if (m && ["hybrid", "local_only", "web_only"].includes(m) && !forceLocalOnly) {
+    if (m && ["hybrid", "local_only", "web_only", "academic"].includes(m) && !forceLocalOnly) {
       activeMode = m;
       updateModeButtons();
     }
@@ -376,7 +493,7 @@
     const initialLang = params.get("lang");
     if (
       initialMode &&
-      ["hybrid", "local_only", "web_only"].includes(initialMode) &&
+      ["hybrid", "local_only", "web_only", "academic"].includes(initialMode) &&
       !forceLocalOnly
     ) {
       activeMode = initialMode;

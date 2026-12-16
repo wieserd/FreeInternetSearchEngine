@@ -52,7 +52,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 class PolicyUpdateRequest(BaseModel):
     allowlist_only_mode: bool | None = None
-    default_search_mode: Literal["hybrid", "local_only", "web_only"] | None = None
+    default_search_mode: Literal["hybrid", "local_only", "web_only", "academic"] | None = None
     force_local_only: bool | None = None
     active_provider: Literal[
         "brave", "mojeek", "searxng", "wikipedia", "simple_wikipedia", "none"

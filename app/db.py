@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import difflib
 import html
 import json
 import re
 import sqlite3
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
@@ -17,8 +19,39 @@ from app.config import AppSettings, APPEARANCE_PRESETS, default_appearance, defa
 SNIPPET_START_SENTINEL = "\x02"
 SNIPPET_END_SENTINEL = "\x03"
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_QUERY_TOKEN_RE = re.compile(
+    r'(?P<neg_phrase>-"[^"]*")|(?P<phrase>"[^"]*")|(?P<site>site:\S+)|(?P<neg_word>-\S+)|(?P<word>\S+)',
+    re.IGNORECASE,
+)
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _CLOSE_STYLE_RE = re.compile(r"</\s*style", re.IGNORECASE)
+
+
+@dataclass
+class ParsedQuery:
+    """Structured representation of a user search query with operators."""
+
+    include_terms: list[str] = field(default_factory=list)
+    phrases: list[str] = field(default_factory=list)
+    exclude_terms: list[str] = field(default_factory=list)
+    exclude_phrases: list[str] = field(default_factory=list)
+    site_filters: list[str] = field(default_factory=list)
+
+    @property
+    def has_positive_terms(self) -> bool:
+        return bool(self.include_terms or self.phrases)
+
+    def cleaned_text_for_external(self) -> str:
+        """Return query text with site: filters removed for external APIs."""
+        parts: list[str] = []
+        for p in self.phrases:
+            parts.append(f'"{p}"')
+        parts.extend(self.include_terms)
+        for ep in self.exclude_phrases:
+            parts.append(f'-"{ep}"')
+        for et in self.exclude_terms:
+            parts.append(f"-{et}")
+        return " ".join(parts).strip()
 
 
 def utc_now_iso() -> str:
@@ -160,16 +193,129 @@ def init_db(db_path: Path | str, settings: AppSettings | None = None) -> None:
             )
 
 
-def build_fts5_query(raw_query: str, operator: str = "AND") -> str:
-    """Sanitize a user query into safe double-quoted FTS5 terms."""
-    tokens = _WORD_RE.findall(raw_query.strip())
-    if not tokens:
+def parse_search_query(raw_query: str) -> ParsedQuery:
+    """Parse exact phrases, -exclusions, site: filters, and positive terms."""
+    parsed = ParsedQuery()
+    for match in _QUERY_TOKEN_RE.finditer(raw_query.strip()):
+        kind = match.lastgroup
+        token = match.group(0)
+        if kind == "neg_phrase":
+            words = _WORD_RE.findall(token[2:-1])
+            if len(words) >= 2:
+                parsed.exclude_phrases.append(" ".join(words))
+            elif len(words) == 1:
+                parsed.exclude_terms.append(words[0])
+        elif kind == "phrase":
+            words = _WORD_RE.findall(token[1:-1])
+            if len(words) >= 2:
+                parsed.phrases.append(" ".join(words))
+            elif len(words) == 1:
+                parsed.include_terms.append(words[0])
+        elif kind == "site":
+            raw_site = token[5:].strip().lower()
+            raw_site = raw_site.removeprefix("https://").removeprefix("http://").split("/")[0]
+            if raw_site.startswith("www."):
+                raw_site = raw_site[4:]
+            if raw_site:
+                parsed.site_filters.append(raw_site)
+        elif kind == "neg_word":
+            words = _WORD_RE.findall(token[1:])
+            parsed.exclude_terms.extend(words)
+        else:
+            words = _WORD_RE.findall(token)
+            parsed.include_terms.extend(words)
+    return parsed
+
+
+def build_fts5_expression(
+    parsed: ParsedQuery, *, operator: str = "AND", prefix: bool = False
+) -> str:
+    """Build a safe SQLite FTS5 MATCH expression from a ParsedQuery."""
+    pos_clauses: list[str] = []
+    for phrase in parsed.phrases:
+        safe_p = phrase.replace('"', "")
+        if safe_p:
+            pos_clauses.append(f'"{safe_p}"')
+
+    for term in parsed.include_terms:
+        safe_t = term.replace('"', "")
+        if not safe_t:
+            continue
+        if prefix and len(safe_t) >= 3:
+            pos_clauses.append(f'"{safe_t}"*')
+        else:
+            pos_clauses.append(f'"{safe_t}"')
+
+    if not pos_clauses:
         return ""
+
     op = "OR" if operator.upper() == "OR" else "AND"
-    quoted = [f'"{tok.replace(chr(34), "")}"' for tok in tokens if tok]
-    if not quoted:
-        return ""
-    return f" {op} ".join(quoted)
+    expr = f" {op} ".join(pos_clauses)
+    if op == "OR" and len(pos_clauses) > 1 and (parsed.exclude_terms or parsed.exclude_phrases):
+        expr = f"({expr})"
+
+    for ep in parsed.exclude_phrases:
+        safe_ep = ep.replace('"', "")
+        if safe_ep:
+            expr = f'{expr} NOT "{safe_ep}"'
+    for et in parsed.exclude_terms:
+        safe_et = et.replace('"', "")
+        if safe_et:
+            expr = f'{expr} NOT "{safe_et}"'
+
+    return expr
+
+
+def build_fts5_query(raw_query: str, operator: str = "AND") -> str:
+    """Sanitize a user query into a safe FTS5 MATCH expression."""
+    parsed = parse_search_query(raw_query)
+    return build_fts5_expression(parsed, operator=operator, prefix=False)
+
+
+def find_fuzzy_correction(
+    conn: sqlite3.Connection, parsed: ParsedQuery
+) -> tuple[ParsedQuery, str] | None:
+    """Suggest spelling corrections for unknown query terms from local vocabulary."""
+    if parsed.phrases or not parsed.include_terms:
+        return None
+
+    rows = conn.execute("SELECT title, headings, description, body FROM pages").fetchall()
+    vocab_set: set[str] = set()
+    for row in rows:
+        combined = f"{row['title']} {row['headings']} {row['description']} {row['body']}"
+        for tok in _WORD_RE.findall(combined.lower()):
+            if len(tok) >= 4:
+                vocab_set.add(tok)
+
+    if not vocab_set:
+        return None
+    vocab = sorted(vocab_set)
+
+    corrected_terms: list[str] = []
+    changed = False
+    for term in parsed.include_terms:
+        low = term.lower()
+        if len(low) < 4 or low in vocab_set:
+            corrected_terms.append(term)
+            continue
+        matches = difflib.get_close_matches(low, vocab, n=1, cutoff=0.72)
+        if matches:
+            corrected_terms.append(matches[0])
+            changed = True
+        else:
+            corrected_terms.append(term)
+
+    if not changed:
+        return None
+
+    corrected_parsed = ParsedQuery(
+        include_terms=corrected_terms,
+        phrases=list(parsed.phrases),
+        exclude_terms=list(parsed.exclude_terms),
+        exclude_phrases=list(parsed.exclude_phrases),
+        site_filters=list(parsed.site_filters),
+    )
+    return corrected_parsed, " ".join(corrected_terms)
 
 
 def format_safe_snippet(raw_snippet: str, fallback_text: str = "") -> str:
@@ -241,15 +387,76 @@ def upsert_page(
     return int(row["id"])
 
 
-def search_local_index(
-    conn: sqlite3.Connection, query: str, limit: int = 20, offset: int = 0
-) -> list[dict]:
-    """Query SQLite FTS5 with BM25 weighting, falling back from AND to OR."""
-    fts_and = build_fts5_query(query, operator="AND")
-    if not fts_and:
-        return []
+def _format_local_rows(rows: list[sqlite3.Row]) -> list[dict]:
+    """Convert SQLite page/FTS rows into normalized search result dicts."""
+    results: list[dict] = []
+    for idx, row in enumerate(rows, start=1):
+        fallback = row["description"] or row["body"]
+        raw_snip = row["raw_snippet"] if "raw_snippet" in row.keys() else ""
+        snippet_html = format_safe_snippet(raw_snip or "", fallback)
+        score = float(row["score"]) if "score" in row.keys() else 0.0
+        results.append(
+            {
+                "id": row["id"],
+                "title": row["title"],
+                "url": row["url"],
+                "canonical_url": row["canonical_url"],
+                "domain": row["domain"],
+                "snippet": snippet_html,
+                "category": row["category"],
+                "source_label": "Local Index",
+                "source_type": "local",
+                "origin_kind": row["source_type"],
+                "rank": idx,
+                "score": score,
+            }
+        )
+    return results
 
-    sql = """
+
+def _site_sql_clause(site_filters: list[str]) -> tuple[str, list[str]]:
+    """Build SQL WHERE clause matching exact domain or subdomain."""
+    if not site_filters:
+        return "", []
+    clauses: list[str] = []
+    params: list[str] = []
+    for site in site_filters:
+        clauses.append("(p.domain = ? OR p.domain LIKE ?)")
+        params.extend([site, f"%.{site}"])
+    return "(" + " OR ".join(clauses) + ")", params
+
+
+def search_local_index_smart(
+    conn: sqlite3.Connection, query: str, limit: int = 20, offset: int = 0
+) -> dict:
+    """Execute smart FTS5 search: exact phrases, exclusions, site:, prefix, OR, and fuzzy fallback."""
+    parsed = parse_search_query(query)
+    site_sql, site_params = _site_sql_clause(parsed.site_filters)
+
+    # Support site:-only queries (e.g. "site:nasa.gov")
+    if not parsed.has_positive_terms:
+        if site_sql:
+            rows = conn.execute(
+                f"""
+                SELECT p.id, p.url, p.canonical_url, p.domain, p.title, p.description,
+                       p.body, p.category, p.source_type, p.crawled_at, p.word_count
+                FROM pages p
+                WHERE {site_sql}
+                ORDER BY p.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (*site_params, limit, offset),
+            ).fetchall()
+            return {
+                "results": _format_local_rows(rows),
+                "did_you_mean": None,
+                "fuzzy_applied": False,
+                "parsed": parsed,
+            }
+        return {"results": [], "did_you_mean": None, "fuzzy_applied": False, "parsed": parsed}
+
+    where_site = f"AND {site_sql}" if site_sql else ""
+    sql = f"""
         SELECT
             p.id,
             p.url,
@@ -267,37 +474,62 @@ def search_local_index(
         FROM pages_fts
         JOIN pages p ON p.id = pages_fts.rowid
         WHERE pages_fts MATCH ?
+        {where_site}
         ORDER BY score ASC
         LIMIT ? OFFSET ?
     """
 
-    rows = conn.execute(sql, (fts_and, limit, offset)).fetchall()
-    if not rows:
-        fts_or = build_fts5_query(query, operator="OR")
-        if fts_or and fts_or != fts_and:
-            rows = conn.execute(sql, (fts_or, limit, offset)).fetchall()
+    def run_fts(expr: str) -> list[sqlite3.Row]:
+        if not expr:
+            return []
+        return conn.execute(sql, (expr, *site_params, limit, offset)).fetchall()
 
-    results: list[dict] = []
-    for idx, row in enumerate(rows, start=1):
-        fallback = row["description"] or row["body"]
-        snippet_html = format_safe_snippet(row["raw_snippet"] or "", fallback)
-        results.append(
-            {
-                "id": row["id"],
-                "title": row["title"],
-                "url": row["url"],
-                "canonical_url": row["canonical_url"],
-                "domain": row["domain"],
-                "snippet": snippet_html,
-                "category": row["category"],
-                "source_label": "Local Index",
-                "source_type": "local",
-                "origin_kind": row["source_type"],
-                "rank": idx,
-                "score": float(row["score"]),
-            }
-        )
-    return results
+    # 1. Exact/stemmed AND match
+    fts_and = build_fts5_expression(parsed, operator="AND", prefix=False)
+    rows = run_fts(fts_and)
+
+    # 2. Prefix AND fallback (e.g. "photo" -> "photosynthesis")
+    if not rows:
+        fts_prefix = build_fts5_expression(parsed, operator="AND", prefix=True)
+        if fts_prefix and fts_prefix != fts_and:
+            rows = run_fts(fts_prefix)
+
+    # 3. OR fallback when multiple positive terms exist
+    if not rows and (len(parsed.include_terms) + len(parsed.phrases)) > 1:
+        fts_or = build_fts5_expression(parsed, operator="OR", prefix=False)
+        if fts_or and fts_or != fts_and:
+            rows = run_fts(fts_or)
+
+    # 4. Typo-tolerant fuzzy fallback
+    did_you_mean: str | None = None
+    fuzzy_applied = False
+    if not rows:
+        correction = find_fuzzy_correction(conn, parsed)
+        if correction is not None:
+            corrected_parsed, suggestion = correction
+            fuzzy_expr = build_fts5_expression(corrected_parsed, operator="AND", prefix=True)
+            rows = run_fts(fuzzy_expr)
+            if not rows and len(corrected_parsed.include_terms) > 1:
+                rows = run_fts(
+                    build_fts5_expression(corrected_parsed, operator="OR", prefix=False)
+                )
+            if rows:
+                did_you_mean = suggestion
+                fuzzy_applied = True
+
+    return {
+        "results": _format_local_rows(rows),
+        "did_you_mean": did_you_mean,
+        "fuzzy_applied": fuzzy_applied,
+        "parsed": parsed,
+    }
+
+
+def search_local_index(
+    conn: sqlite3.Connection, query: str, limit: int = 20, offset: int = 0
+) -> list[dict]:
+    """Query SQLite FTS5 with BM25 weighting, smart operators, and fuzzy fallback."""
+    return search_local_index_smart(conn, query, limit=limit, offset=offset)["results"]
 
 
 def suggest_titles(conn: sqlite3.Connection, prefix: str, limit: int = 6) -> list[str]:
@@ -422,7 +654,7 @@ def update_policy(
         elif key == "cache_ttl_seconds":
             current[key] = max(0, min(86400, int(value)))
         elif key == "default_search_mode":
-            if value in ("hybrid", "local_only", "web_only"):
+            if value in ("hybrid", "local_only", "web_only", "academic"):
                 current[key] = value
         elif key == "active_provider":
             if value in ("brave", "mojeek", "searxng", "wikipedia", "simple_wikipedia", "none"):

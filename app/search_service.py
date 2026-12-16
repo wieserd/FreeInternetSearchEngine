@@ -11,11 +11,17 @@ from app.db import (
     get_connection,
     get_policy,
     increment_stat,
-    search_local_index,
+    parse_search_query,
+    search_local_index_smart,
     set_cached_search,
 )
-from app.providers import ProviderResponse, get_provider, normalize_lang
-from app.safesearch import SafeSearchEngine
+from app.providers import (
+    ProviderResponse,
+    get_academic_provider,
+    get_provider,
+    normalize_lang,
+)
+from app.safesearch import SafeSearchEngine, domain_matches, extract_domain
 
 
 def _dedup_key(url: str) -> str:
@@ -96,12 +102,14 @@ class SearchService:
 
         if force_local_only:
             effective_mode = "local_only"
-        elif mode in ("hybrid", "local_only", "web_only"):
+        elif mode in ("hybrid", "local_only", "web_only", "academic"):
             effective_mode = mode
         else:
             default_mode = policy.get("default_search_mode", "hybrid")
             effective_mode = (
-                default_mode if default_mode in ("hybrid", "local_only", "web_only") else "hybrid"
+                default_mode
+                if default_mode in ("hybrid", "local_only", "web_only", "academic")
+                else "hybrid"
             )
 
         active_provider_name = str(policy.get("active_provider", "wikipedia"))
@@ -117,6 +125,8 @@ class SearchService:
                 "force_local_only": force_local_only,
                 "blocked": False,
                 "blocked_reason": None,
+                "did_you_mean": None,
+                "fuzzy_applied": False,
                 "provider_used": active_provider_name,
                 "provider_label": active_provider_label,
                 "provider_status": "idle",
@@ -144,6 +154,8 @@ class SearchService:
                 "force_local_only": force_local_only,
                 "blocked": True,
                 "blocked_reason": query_check.reason,
+                "did_you_mean": None,
+                "fuzzy_applied": False,
                 "provider_used": active_provider_name,
                 "provider_label": active_provider_label,
                 "provider_status": "blocked",
@@ -154,11 +166,18 @@ class SearchService:
                 "results": [],
             }
 
+        parsed = parse_search_query(clean_query)
         local_results: list[dict] = []
+        did_you_mean: str | None = None
+        fuzzy_applied = False
         filtered_count = 0
-        if effective_mode in ("hybrid", "local_only"):
+
+        if effective_mode in ("hybrid", "local_only", "academic"):
             with get_connection(self.db_path) as conn:
-                raw_local = search_local_index(conn, clean_query, limit=limit)
+                smart = search_local_index_smart(conn, clean_query, limit=limit)
+            raw_local = smart["results"]
+            did_you_mean = smart["did_you_mean"]
+            fuzzy_applied = bool(smart["fuzzy_applied"])
             local_results, local_filtered = safesearch.filter_results(raw_local)
             filtered_count += local_filtered
 
@@ -167,17 +186,27 @@ class SearchService:
         provider_message = ""
         cached = False
 
-        if effective_mode in ("hybrid", "web_only"):
-            provider = get_provider(policy, self.settings)
+        if effective_mode in ("hybrid", "web_only", "academic"):
+            if effective_mode == "academic":
+                provider = get_academic_provider()
+                external_query = (
+                    parsed.cleaned_text_for_external() if parsed.site_filters else clean_query
+                )
+            else:
+                provider = get_provider(policy, self.settings)
+                external_query = clean_query
+
             active_provider_name = provider.name
             active_provider_label = provider.label
 
             if provider.name == "none":
                 provider_status = "disabled"
                 provider_message = "External web search is disabled by the administrator."
+            elif not external_query:
+                provider_status = "ok"
             else:
                 ttl = int(policy.get("cache_ttl_seconds", 3600))
-                cache_key = f"{provider.name}:{clean_lang}:{clean_query.lower()}"
+                cache_key = f"{provider.name}:{clean_lang}:{external_query.lower()}"
                 raw_web: list[dict] | None = None
 
                 with get_connection(self.db_path) as conn:
@@ -189,7 +218,7 @@ class SearchService:
 
                 if raw_web is None:
                     resp: ProviderResponse = await provider.search(
-                        clean_query, limit=limit, lang=clean_lang
+                        external_query, limit=limit, lang=clean_lang
                     )
                     provider_status = resp.status
                     provider_message = resp.message
@@ -197,16 +226,30 @@ class SearchService:
                     if resp.status == "ok" and ttl > 0:
                         with get_connection(self.db_path) as conn:
                             set_cached_search(
-                                conn, cache_key, provider.name, clean_query, raw_web
+                                conn, cache_key, provider.name, external_query, raw_web
                             )
 
-                web_results, web_filtered = safesearch.filter_results(raw_web or [])
+                filtered_external = raw_web or []
+                if parsed.site_filters:
+                    filtered_external = [
+                        item
+                        for item in filtered_external
+                        if domain_matches(
+                            extract_domain(str(item.get("url", ""))),
+                            parsed.site_filters,
+                        )
+                    ]
+
+                web_results, web_filtered = safesearch.filter_results(filtered_external)
                 filtered_count += web_filtered
 
         if effective_mode == "local_only":
             final_results = local_results[:limit]
         elif effective_mode == "web_only":
             final_results = web_results[:limit]
+        elif effective_mode == "academic":
+            # Prioritize live academic API papers, followed by any matching local index entries
+            final_results = _interleave_results(web_results, local_results, limit=limit)
         else:
             final_results = _interleave_results(local_results, web_results, limit=limit)
 
@@ -219,6 +262,8 @@ class SearchService:
             "force_local_only": force_local_only,
             "blocked": False,
             "blocked_reason": None,
+            "did_you_mean": did_you_mean,
+            "fuzzy_applied": fuzzy_applied,
             "provider_used": active_provider_name,
             "provider_label": active_provider_label,
             "provider_status": provider_status,

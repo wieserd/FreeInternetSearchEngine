@@ -27,6 +27,8 @@ FreeInternetSearchEngine never depends on Google Search. You can switch provider
 | **Self-Hosted SearXNG** | `SEARXNG_URL` | `safesearch=2` | Queries `brave,mojeek,duckduckgo,wikipedia,qwant` (excludes Google) |
 | **Disabled (`none`)** | None | N/A | Searches the **Local Index** only |
 
+In addition, the **Academic** search mode (`mode=academic`) queries **arXiv**, **OpenAlex**, and **PubMed** concurrently with zero API keys required, returning authors, publication year, venue, citation counts, PDF links, and one-click APA/MLA/BibTeX citations.
+
 ## Default Approved Allowlist Domains
 
 When **Allowlist-Only Mode** is enabled, `app/config.py` ships with 85+ curated open-knowledge and news domains across research (`arxiv.org`, `pubmed.ncbi.nlm.nih.gov`, `doaj.org`, `plos.org`, `biorxiv.org`, `semanticscholar.org`, `openalex.org`), reference (`wikipedia.org`, `simple.wikipedia.org`, `britannica.com`, `plato.stanford.edu`, `wolframalpha.com`), textbooks & libraries (`khanacademy.org`, `openstax.org`, `mit.edu`, `gutenberg.org`, `openlibrary.org`, `archive.org`), science & data (`nasa.gov`, `esa.int`, `noaa.gov`, `cern.ch`, `ourworldindata.org`), coding (`developer.mozilla.org`, `docs.python.org`, `code.org`), history/civics (`loc.gov`, `archives.gov`, `unesco.org`), and news & science journalism (`reuters.com`, `apnews.com`, `bbc.com`, `npr.org`, `dw.com`, `tagesschau.de`, `orf.at`, `france24.com`, `elpais.com`, `lemonde.fr`, `theconversation.com`, `nature.com`, `quantamagazine.org`, `snexplores.org`). Admins can customize this list in `/admin`.
