@@ -99,7 +99,7 @@
   function renderCrawlJobs(jobs) {
     const tbody = document.getElementById("crawl-jobs-body");
     if (!jobs.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="muted">No crawl jobs run yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="muted">No crawl jobs run yet.</td></tr>';
       return;
     }
     tbody.innerHTML = jobs
@@ -112,6 +112,7 @@
         <td>${escapeHtml(job.pages_crawled)}</td>
         <td>${escapeHtml(job.pages_indexed)}</td>
         <td>${escapeHtml(job.pages_blocked)}</td>
+        <td>${escapeHtml(job.pages_pruned ?? 0)}</td>
         <td class="muted">${escapeHtml(job.error_message || job.finished_at || job.started_at)}</td>
       </tr>
     `
@@ -168,12 +169,51 @@
       .join("");
   }
 
+  async function loadSchedules() {
+    const resp = await adminFetch("/api/admin/schedules");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const tbody = document.getElementById("schedules-table-body");
+    const schedules = data.schedules || [];
+    if (!schedules.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="muted">No recurring schedules configured yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = schedules
+      .map((s) => {
+        const opts = [
+          s.use_sitemap ? "sitemap" : "bfs",
+          s.prune_dead_links ? "prune" : null,
+          s.same_domain_only ? "same-domain" : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        const statusText = s.enabled ? s.last_status || "enabled" : "paused";
+        return `
+          <tr>
+            <td>${escapeHtml(s.seed_url)}</td>
+            <td>Every ${escapeHtml(s.interval_hours)}h</td>
+            <td class="muted">${escapeHtml(opts)}</td>
+            <td><strong>${escapeHtml(statusText)}</strong></td>
+            <td class="muted">${escapeHtml(s.next_run_at)}</td>
+            <td>${escapeHtml(s.last_pruned ?? 0)}</td>
+            <td style="white-space: nowrap;">
+              <button type="button" class="btn btn-sm sched-run-btn" data-id="${escapeHtml(s.id)}">Run Now</button>
+              <button type="button" class="btn btn-sm sched-toggle-btn" data-id="${escapeHtml(s.id)}" data-enabled="${s.enabled ? "1" : "0"}">${s.enabled ? "Pause" : "Resume"}</button>
+              <button type="button" class="btn btn-sm btn-danger sched-del-btn" data-id="${escapeHtml(s.id)}">Delete</button>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
   async function loadAll() {
     const resp = await adminFetch("/api/admin/overview");
     if (!resp.ok) throw new Error("Failed to load overview");
     const data = await resp.json();
     populateOverview(data);
-    await Promise.all([loadPages(), loadBranding()]);
+    await Promise.all([loadPages(), loadBranding(), loadSchedules()]);
   }
 
   function syncColorPair(pickerId, hexId) {
@@ -467,6 +507,8 @@
       max_pages: parseInt(document.getElementById("crawl-max-pages").value || "15", 10),
       max_depth: parseInt(document.getElementById("crawl-max-depth").value || "1", 10),
       same_domain_only: document.getElementById("crawl-same-domain").checked,
+      use_sitemap: document.getElementById("crawl-use-sitemap").checked,
+      prune_dead_links: document.getElementById("crawl-prune-dead").checked,
     };
     const resp = await adminFetch("/api/admin/crawl", {
       method: "POST",
@@ -478,6 +520,89 @@
       await refreshCrawlJobs();
     } else {
       showToast(data.detail || "Crawl rejected.", "blocked");
+    }
+  });
+
+  document.getElementById("schedule-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      seed_url: document.getElementById("sched-seed-url").value.trim(),
+      interval_hours: parseInt(document.getElementById("sched-interval").value || "24", 10),
+      max_pages: parseInt(document.getElementById("sched-max-pages").value || "25", 10),
+      max_depth: parseInt(document.getElementById("sched-max-depth").value || "2", 10),
+      same_domain_only: document.getElementById("sched-same-domain").checked,
+      use_sitemap: document.getElementById("sched-use-sitemap").checked,
+      prune_dead_links: document.getElementById("sched-prune-dead").checked,
+      enabled: true,
+    };
+    const resp = await adminFetch("/api/admin/schedules", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+      e.target.reset();
+      showToast("Recurring crawl schedule saved.", "");
+      await loadSchedules();
+    } else {
+      showToast(data.detail || "Could not save schedule.", "blocked");
+    }
+  });
+
+  document.getElementById("schedules-table-body").addEventListener("click", async (e) => {
+    const runBtn = e.target.closest(".sched-run-btn");
+    if (runBtn) {
+      const id = runBtn.dataset.id;
+      const resp = await adminFetch(`/api/admin/schedules/${encodeURIComponent(id)}/run`, {
+        method: "POST",
+      });
+      if (resp.ok) {
+        showToast(`Schedule #${id} queued to run now.`, "");
+        setTimeout(() => {
+          refreshCrawlJobs();
+          loadSchedules();
+        }, 1200);
+      }
+      return;
+    }
+
+    const toggleBtn = e.target.closest(".sched-toggle-btn");
+    if (toggleBtn) {
+      const id = toggleBtn.dataset.id;
+      const currentlyEnabled = toggleBtn.dataset.enabled === "1";
+      const resp = await adminFetch(`/api/admin/schedules/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled: !currentlyEnabled }),
+      });
+      if (resp.ok) {
+        showToast(currentlyEnabled ? "Schedule paused." : "Schedule resumed.", "");
+        await loadSchedules();
+      }
+      return;
+    }
+
+    const delBtn = e.target.closest(".sched-del-btn");
+    if (delBtn) {
+      const id = delBtn.dataset.id;
+      const resp = await adminFetch(`/api/admin/schedules/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (resp.ok) {
+        showToast("Schedule deleted.", "");
+        await loadSchedules();
+      }
+    }
+  });
+
+  document.getElementById("prune-now-btn").addEventListener("click", async () => {
+    const resp = await adminFetch("/api/admin/prune", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      showToast(`Pruned ${data.pruned_count} dead link(s) from Local Index.`, "");
+      await loadAll();
     }
   });
 

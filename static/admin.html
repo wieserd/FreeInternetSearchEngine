@@ -270,8 +270,73 @@
               <input id="crawl-same-domain" type="checkbox" checked>
               <span>Restrict crawl to the seed URL's domain only</span>
             </label>
+            <label class="checkbox-row">
+              <input id="crawl-use-sitemap" type="checkbox">
+              <span>Auto-discover <code>sitemap.xml</code> (from <code>robots.txt</code> or <code>/sitemap.xml</code>)</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="crawl-prune-dead" type="checkbox">
+              <span>Prune dead 404 / 410 links for this domain</span>
+            </label>
             <button class="btn btn-primary" type="submit" style="margin-top: 0.5rem;" data-i18n="admin.start_crawl">Start Crawl Job</button>
           </form>
+        </div>
+
+        <div class="card">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem;">
+            <h3 style="margin: 0;">Scheduled Recrawls &amp; Dead-Link Pruning</h3>
+            <button id="prune-now-btn" class="btn btn-sm" type="button">Prune Dead Links Now</button>
+          </div>
+          <p class="muted">Automatically refresh indexed sites on a recurring schedule and remove pages returning HTTP 404 or 410.</p>
+          <form id="schedule-form" style="margin-bottom: 1rem;">
+            <div class="form-grid">
+              <div class="field">
+                <label for="sched-seed-url">Seed or Sitemap URL</label>
+                <input id="sched-seed-url" type="url" placeholder="https://docs.python.org/3/" required>
+              </div>
+              <div class="field">
+                <label for="sched-interval">Recrawl Interval</label>
+                <select id="sched-interval">
+                  <option value="6">Every 6 hours</option>
+                  <option value="24" selected>Daily (24 hours)</option>
+                  <option value="72">Every 3 days (72 hours)</option>
+                  <option value="168">Weekly (168 hours)</option>
+                  <option value="720">Monthly (720 hours)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sched-max-pages">Max Pages (1–100)</label>
+                <input id="sched-max-pages" type="number" min="1" max="100" value="25">
+              </div>
+              <div class="field">
+                <label for="sched-max-depth">Max Depth (0–3)</label>
+                <input id="sched-max-depth" type="number" min="0" max="3" value="2">
+              </div>
+            </div>
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.65rem;">
+              <label class="checkbox-row"><input id="sched-same-domain" type="checkbox" checked><span>Same domain only</span></label>
+              <label class="checkbox-row"><input id="sched-use-sitemap" type="checkbox" checked><span>Use <code>sitemap.xml</code></span></label>
+              <label class="checkbox-row"><input id="sched-prune-dead" type="checkbox" checked><span>Prune 404/410 links</span></label>
+            </div>
+            <button class="btn btn-primary btn-sm" type="submit">Save Schedule</button>
+          </form>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Seed / Sitemap URL</th>
+                  <th>Interval</th>
+                  <th>Options</th>
+                  <th>Status</th>
+                  <th>Next Run</th>
+                  <th>Pruned</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="schedules-table-body"></tbody>
+            </table>
+          </div>
         </div>
 
         <div class="card">
@@ -286,6 +351,7 @@
                   <th>Crawled</th>
                   <th>Indexed</th>
                   <th>Blocked</th>
+                  <th>Pruned</th>
                   <th>Details</th>
                 </tr>
               </thead>

@@ -27,23 +27,29 @@ from app.db import (
     clear_search_cache,
     count_pages,
     create_crawl_job,
+    create_crawl_schedule,
+    delete_crawl_schedule,
     delete_page,
     get_appearance,
     get_connection,
     get_crawl_job,
+    get_crawl_schedule,
     get_policy,
     get_stats,
     init_db,
     list_crawl_jobs,
+    list_crawl_schedules,
     list_pages,
     reset_appearance,
     suggest_titles,
     update_appearance,
+    update_crawl_schedule,
     update_policy,
     upsert_page,
 )
 from app.providers import test_provider_connection
 from app.safesearch import SafeSearchEngine, extract_domain
+from app.scheduler import CrawlScheduler
 from app.search_service import SearchService
 from app.seed_data import seed_if_empty
 
@@ -85,6 +91,33 @@ class CrawlJobRequest(BaseModel):
     max_pages: int = Field(default=15, ge=1, le=100)
     max_depth: int = Field(default=2, ge=0, le=3)
     same_domain_only: bool = True
+    use_sitemap: bool = False
+    prune_dead_links: bool = False
+
+
+class ScheduleCreateRequest(BaseModel):
+    seed_url: str = Field(..., min_length=8, max_length=500)
+    interval_hours: int = Field(default=24, ge=1, le=720)
+    max_pages: int = Field(default=25, ge=1, le=100)
+    max_depth: int = Field(default=2, ge=0, le=3)
+    same_domain_only: bool = True
+    use_sitemap: bool = True
+    prune_dead_links: bool = True
+    enabled: bool = True
+
+
+class ScheduleUpdateRequest(BaseModel):
+    interval_hours: int | None = Field(default=None, ge=1, le=720)
+    max_pages: int | None = Field(default=None, ge=1, le=100)
+    max_depth: int | None = Field(default=None, ge=0, le=3)
+    same_domain_only: bool | None = None
+    use_sitemap: bool | None = None
+    prune_dead_links: bool | None = None
+    enabled: bool | None = None
+
+
+class PruneRequest(BaseModel):
+    domain: str | None = Field(default=None, max_length=255)
 
 
 class AppearanceUpdateRequest(BaseModel):
@@ -194,17 +227,23 @@ def _sanitize_policy_for_admin(policy: dict, settings: AppSettings) -> dict:
     return copy
 
 
-def create_app(settings: AppSettings | None = None) -> FastAPI:
+def create_app(
+    settings: AppSettings | None = None, *, start_scheduler: bool = True
+) -> FastAPI:
     """Construct and configure the FastAPI application instance."""
     cfg = settings or AppSettings.from_env()
     background_tasks: set[asyncio.Task] = set()
+    scheduler = CrawlScheduler(cfg.db_path)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         init_db(cfg.db_path, cfg)
         with get_connection(cfg.db_path) as conn:
             seed_if_empty(conn)
+        if start_scheduler:
+            scheduler.start()
         yield
+        await scheduler.stop()
         for task in list(background_tasks):
             task.cancel()
 
@@ -388,6 +427,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
                 max_pages=body.max_pages,
                 max_depth=body.max_depth,
                 same_domain_only=body.same_domain_only,
+                use_sitemap=body.use_sitemap,
             )
 
         crawler = WebCrawler(cfg.db_path)
@@ -398,6 +438,8 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
                 max_pages=body.max_pages,
                 max_depth=body.max_depth,
                 same_domain_only=body.same_domain_only,
+                use_sitemap=body.use_sitemap,
+                prune_dead_links=body.prune_dead_links,
             )
         )
         background_tasks.add(task)
@@ -418,6 +460,86 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         if not job:
             raise HTTPException(status_code=404, detail="Crawl job not found.")
         return {"job": job}
+
+    @app.get("/api/admin/schedules", dependencies=[Depends(require_admin)])
+    async def admin_list_schedules():
+        with get_connection(cfg.db_path) as conn:
+            schedules = list_crawl_schedules(conn)
+        return {"schedules": schedules}
+
+    @app.post("/api/admin/schedules", dependencies=[Depends(require_admin)])
+    async def admin_create_schedule(body: ScheduleCreateRequest):
+        norm_seed = normalize_crawl_url(body.seed_url)
+        ssrf_ok, ssrf_err = is_safe_crawl_target(norm_seed)
+        if not ssrf_ok:
+            raise HTTPException(status_code=400, detail=ssrf_err)
+
+        with get_connection(cfg.db_path) as conn:
+            policy = get_policy(conn, cfg)
+            safesearch = SafeSearchEngine(policy)
+            url_ok = safesearch.check_url(norm_seed)
+            if not url_ok.allowed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=url_ok.reason or "Schedule URL blocked by SafeSearch.",
+                )
+            sched = create_crawl_schedule(
+                conn,
+                seed_url=norm_seed,
+                interval_hours=body.interval_hours,
+                max_pages=body.max_pages,
+                max_depth=body.max_depth,
+                same_domain_only=body.same_domain_only,
+                use_sitemap=body.use_sitemap,
+                prune_dead_links=body.prune_dead_links,
+                enabled=body.enabled,
+            )
+        return {"schedule": sched}
+
+    @app.put("/api/admin/schedules/{schedule_id}", dependencies=[Depends(require_admin)])
+    async def admin_update_schedule(schedule_id: int, body: ScheduleUpdateRequest):
+        patch = body.model_dump(exclude_unset=True)
+        for bool_k in ("same_domain_only", "use_sitemap", "prune_dead_links", "enabled"):
+            if bool_k in patch and patch[bool_k] is not None:
+                patch[bool_k] = 1 if patch[bool_k] else 0
+        with get_connection(cfg.db_path) as conn:
+            updated = update_crawl_schedule(conn, schedule_id, **patch)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Schedule not found.")
+        return {"schedule": updated}
+
+    @app.delete("/api/admin/schedules/{schedule_id}", dependencies=[Depends(require_admin)])
+    async def admin_delete_schedule(schedule_id: int):
+        with get_connection(cfg.db_path) as conn:
+            deleted = delete_crawl_schedule(conn, schedule_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Schedule not found.")
+        return {"deleted": True, "id": schedule_id}
+
+    @app.post("/api/admin/schedules/{schedule_id}/run", dependencies=[Depends(require_admin)])
+    async def admin_run_schedule_now(schedule_id: int):
+        with get_connection(cfg.db_path) as conn:
+            sched = get_crawl_schedule(conn, schedule_id)
+        if not sched:
+            raise HTTPException(status_code=404, detail="Schedule not found.")
+        task = asyncio.create_task(scheduler.run_schedule_by_id(schedule_id))
+        background_tasks.add(task)
+        task.add_done_callback(background_tasks.discard)
+        return {"queued": True, "schedule_id": schedule_id}
+
+    @app.post("/api/admin/prune", dependencies=[Depends(require_admin)])
+    async def admin_prune_dead_pages(body: PruneRequest | None = None):
+        import httpx as _httpx
+
+        domain = (body.domain.strip().lower() if body and body.domain else None) or None
+        crawler = WebCrawler(cfg.db_path)
+        async with _httpx.AsyncClient(
+            headers={"User-Agent": "FreeInternetSearchEngineBot/1.0"},
+            follow_redirects=True,
+            timeout=8.0,
+        ) as client:
+            pruned = await crawler.prune_dead_pages(client, domain=domain, max_checks=50)
+        return {"pruned_count": pruned}
 
     branding_dir = cfg.db_path.parent / "branding"
 

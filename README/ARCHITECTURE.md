@@ -14,7 +14,8 @@
 `WebCrawler` performs asynchronous breadth-first crawling (`max_pages` 1–100, `max_depth` 0–3) from `/admin`:
 
 - **SSRF Protection**: `is_safe_crawl_target()` permits only `http://` and `https://` and blocks `localhost`, `.local`, `.internal`, and resolved private, loopback, link-local, multicast, or reserved IP ranges.
-- **`robots.txt` & Politeness**: Parses `/robots.txt` per origin via `RobotFileParser`, applies a per-request delay, caps HTML downloads at 2 MB, and skips non-HTML responses.
+- **`robots.txt` & `sitemap.xml` Discovery**: Parses `/robots.txt` per origin via `RobotFileParser` and extracts `Sitemap:` directives (falling back to `/sitemap.xml`), supporting `.xml`, gzipped `.xml.gz`, and `<sitemapindex>` child sitemaps.
+- **Scheduled Recrawls & Dead-Link Pruning (`app/scheduler.py`)**: `CrawlScheduler` periodically refreshes configured sites and prunes crawled pages returning HTTP `404` or `410` while keeping manual/seed entries intact.
 - **Pre-Index SafeSearch**: Checks URLs, HTML `rating` / `RTA` meta tags, titles, and extracted body text before inserting into `pages` / `pages_fts`.
 
 ## Project Layout
@@ -26,7 +27,8 @@
 │   ├── db.py              # SQLite + FTS5 schema, BM25 search, cache, policy & stats
 │   ├── safesearch.py      # Query, URL, domain, meta-tag & content filtering
 │   ├── seed_data.py       # 22 starter educational & research documents
-│   ├── crawler.py         # Polite BFS WebCrawler with SSRF & robots.txt guards
+│   ├── crawler.py         # Polite BFS & sitemap.xml WebCrawler with dead-link pruning
+│   ├── scheduler.py       # Background recurring recrawl & pruning scheduler
 │   ├── providers.py       # Brave, Mojeek, SearXNG, Wikipedia, arXiv, OpenAlex & PubMed providers
 │   ├── search_service.py  # Hybrid search orchestrator & deduplication
 │   └── main.py            # FastAPI routes, lifespan, and admin auth

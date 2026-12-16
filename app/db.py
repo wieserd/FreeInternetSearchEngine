@@ -10,7 +10,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -138,13 +138,32 @@ def init_db(db_path: Path | str, settings: AppSettings | None = None) -> None:
                 max_pages INTEGER NOT NULL DEFAULT 15,
                 max_depth INTEGER NOT NULL DEFAULT 2,
                 same_domain_only INTEGER NOT NULL DEFAULT 1,
+                use_sitemap INTEGER NOT NULL DEFAULT 0,
                 pages_crawled INTEGER NOT NULL DEFAULT 0,
                 pages_indexed INTEGER NOT NULL DEFAULT 0,
                 pages_skipped INTEGER NOT NULL DEFAULT 0,
                 pages_blocked INTEGER NOT NULL DEFAULT 0,
+                pages_pruned INTEGER NOT NULL DEFAULT 0,
                 error_message TEXT NOT NULL DEFAULT '',
                 started_at TEXT NOT NULL,
                 finished_at TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS crawl_schedules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                seed_url TEXT NOT NULL UNIQUE,
+                interval_hours INTEGER NOT NULL DEFAULT 24,
+                max_pages INTEGER NOT NULL DEFAULT 25,
+                max_depth INTEGER NOT NULL DEFAULT 2,
+                same_domain_only INTEGER NOT NULL DEFAULT 1,
+                use_sitemap INTEGER NOT NULL DEFAULT 1,
+                prune_dead_links INTEGER NOT NULL DEFAULT 1,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                last_run_at TEXT NOT NULL DEFAULT '',
+                next_run_at TEXT NOT NULL,
+                last_status TEXT NOT NULL DEFAULT 'pending',
+                last_pruned INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS search_cache (
@@ -190,6 +209,19 @@ def init_db(db_path: Path | str, settings: AppSettings | None = None) -> None:
             conn.execute(
                 "INSERT OR IGNORE INTO stats (key, value) VALUES (?, 0)",
                 (stat_key,),
+            )
+
+        # Migration-safe column additions for existing crawl_jobs tables
+        existing_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(crawl_jobs)").fetchall()
+        }
+        if "use_sitemap" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE crawl_jobs ADD COLUMN use_sitemap INTEGER NOT NULL DEFAULT 0"
+            )
+        if "pages_pruned" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE crawl_jobs ADD COLUMN pages_pruned INTEGER NOT NULL DEFAULT 0"
             )
 
 
@@ -843,18 +875,181 @@ def create_crawl_job(
     max_pages: int,
     max_depth: int,
     same_domain_only: bool,
+    use_sitemap: bool = False,
 ) -> int:
     """Create a crawl job record and return its id."""
     cur = conn.execute(
         """
         INSERT INTO crawl_jobs (
-            seed_url, status, max_pages, max_depth, same_domain_only, started_at
+            seed_url, status, max_pages, max_depth, same_domain_only, use_sitemap, started_at
         )
-        VALUES (?, 'queued', ?, ?, ?, ?)
+        VALUES (?, 'queued', ?, ?, ?, ?, ?)
         """,
-        (seed_url, max_pages, max_depth, 1 if same_domain_only else 0, utc_now_iso()),
+        (
+            seed_url,
+            max_pages,
+            max_depth,
+            1 if same_domain_only else 0,
+            1 if use_sitemap else 0,
+            utc_now_iso(),
+        ),
     )
     return int(cur.lastrowid)
+
+
+def delete_page_by_url(
+    conn: sqlite3.Connection, url: str, *, only_crawled: bool = True
+) -> bool:
+    """Delete an indexed page by URL (optionally restricted to crawled pages)."""
+    if only_crawled:
+        cur = conn.execute(
+            "DELETE FROM pages WHERE url = ? AND source_type = 'crawled'", (url,)
+        )
+    else:
+        cur = conn.execute("DELETE FROM pages WHERE url = ?", (url,))
+    return cur.rowcount > 0
+
+
+def list_crawled_urls_for_domain(
+    conn: sqlite3.Connection, domain: str | None = None, limit: int = 200
+) -> list[str]:
+    """Return URLs of previously crawled pages, optionally filtered by domain."""
+    if domain:
+        rows = conn.execute(
+            """
+            SELECT url FROM pages
+            WHERE source_type = 'crawled' AND (domain = ? OR domain LIKE ?)
+            ORDER BY crawled_at ASC
+            LIMIT ?
+            """,
+            (domain, f"%.{domain}", limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT url FROM pages
+            WHERE source_type = 'crawled'
+            ORDER BY crawled_at ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [str(r["url"]) for r in rows]
+
+
+def create_crawl_schedule(
+    conn: sqlite3.Connection,
+    *,
+    seed_url: str,
+    interval_hours: int = 24,
+    max_pages: int = 25,
+    max_depth: int = 2,
+    same_domain_only: bool = True,
+    use_sitemap: bool = True,
+    prune_dead_links: bool = True,
+    enabled: bool = True,
+    next_run_at: str | None = None,
+) -> dict:
+    """Create or update a recurring crawl schedule keyed by seed_url."""
+    now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+    now_iso = now_dt.isoformat()
+    interval_hours = max(1, min(720, int(interval_hours)))
+    max_pages = max(1, min(100, int(max_pages)))
+    max_depth = max(0, min(3, int(max_depth)))
+    due_iso = next_run_at or (now_dt + timedelta(hours=interval_hours)).isoformat()
+
+    conn.execute(
+        """
+        INSERT INTO crawl_schedules (
+            seed_url, interval_hours, max_pages, max_depth, same_domain_only,
+            use_sitemap, prune_dead_links, enabled, next_run_at, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(seed_url) DO UPDATE SET
+            interval_hours = excluded.interval_hours,
+            max_pages = excluded.max_pages,
+            max_depth = excluded.max_depth,
+            same_domain_only = excluded.same_domain_only,
+            use_sitemap = excluded.use_sitemap,
+            prune_dead_links = excluded.prune_dead_links,
+            enabled = excluded.enabled,
+            next_run_at = excluded.next_run_at
+        """,
+        (
+            seed_url,
+            interval_hours,
+            max_pages,
+            max_depth,
+            1 if same_domain_only else 0,
+            1 if use_sitemap else 0,
+            1 if prune_dead_links else 0,
+            1 if enabled else 0,
+            due_iso,
+            now_iso,
+        ),
+    )
+    row = conn.execute(
+        "SELECT * FROM crawl_schedules WHERE seed_url = ?", (seed_url,)
+    ).fetchone()
+    return dict(row)
+
+
+def list_crawl_schedules(conn: sqlite3.Connection) -> list[dict]:
+    """List all configured crawl schedules."""
+    rows = conn.execute("SELECT * FROM crawl_schedules ORDER BY id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_crawl_schedule(conn: sqlite3.Connection, schedule_id: int) -> dict | None:
+    """Fetch a single crawl schedule by ID."""
+    row = conn.execute(
+        "SELECT * FROM crawl_schedules WHERE id = ?", (schedule_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def update_crawl_schedule(
+    conn: sqlite3.Connection, schedule_id: int, **fields
+) -> dict | None:
+    """Update allowed fields of a crawl schedule."""
+    allowed = {
+        "interval_hours",
+        "max_pages",
+        "max_depth",
+        "same_domain_only",
+        "use_sitemap",
+        "prune_dead_links",
+        "enabled",
+        "last_run_at",
+        "next_run_at",
+        "last_status",
+        "last_pruned",
+    }
+    filtered = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if filtered:
+        cols = ", ".join(f"{k} = ?" for k in filtered.keys())
+        vals = list(filtered.values()) + [schedule_id]
+        conn.execute(f"UPDATE crawl_schedules SET {cols} WHERE id = ?", vals)
+    return get_crawl_schedule(conn, schedule_id)
+
+
+def delete_crawl_schedule(conn: sqlite3.Connection, schedule_id: int) -> bool:
+    """Delete a crawl schedule by ID."""
+    cur = conn.execute("DELETE FROM crawl_schedules WHERE id = ?", (schedule_id,))
+    return cur.rowcount > 0
+
+
+def list_due_schedules(conn: sqlite3.Connection, now_iso: str) -> list[dict]:
+    """Return enabled schedules whose next_run_at is due."""
+    rows = conn.execute(
+        """
+        SELECT * FROM crawl_schedules
+        WHERE enabled = 1 AND next_run_at <= ?
+        ORDER BY next_run_at ASC
+        """,
+        (now_iso,),
+    ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def update_crawl_job(conn: sqlite3.Connection, job_id: int, **fields) -> None:

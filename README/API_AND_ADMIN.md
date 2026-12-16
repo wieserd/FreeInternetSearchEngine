@@ -23,7 +23,9 @@ All `/api/admin/*` routes require the `X-Admin-Token` header matching `SEARCH_EN
 - `POST /api/admin/provider/test` — Test connectivity to the selected external provider
 - `POST /api/admin/cache/clear` — Clear cached external search results
 - `GET /api/admin/pages` / `POST /api/admin/pages` / `DELETE /api/admin/pages/{page_id}` — Search, manually add (with SafeSearch check), or delete Local Index pages
-- `POST /api/admin/crawl` / `GET /api/admin/crawl` / `GET /api/admin/crawl/{job_id}` — Launch and monitor background BFS crawl jobs
+- `POST /api/admin/crawl` / `GET /api/admin/crawl` / `GET /api/admin/crawl/{job_id}` — Launch and monitor background BFS/sitemap crawl jobs (supports `use_sitemap` and `prune_dead_links`)
+- `GET /api/admin/schedules` / `POST /api/admin/schedules` / `PUT /api/admin/schedules/{schedule_id}` / `DELETE /api/admin/schedules/{schedule_id}` / `POST /api/admin/schedules/{schedule_id}/run` — Manage and trigger recurring background recrawl schedules
+- `POST /api/admin/prune` — Check crawled URLs and remove dead `404`/`410` pages
 - `GET /api/admin/branding` / `PUT /api/admin/branding` / `POST /api/admin/branding/reset` — Read, update, or reset Appearance & Branding settings
 - `POST /api/admin/branding/logo` / `DELETE /api/admin/branding/logo` — Upload (JSON base64 PNG/JPEG/WebP, max 1 MB) or remove custom logo
 

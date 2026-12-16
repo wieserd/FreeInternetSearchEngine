@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import ipaddress
 import socket
+import xml.etree.ElementTree as ET
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,8 +17,10 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.db import (
+    delete_page_by_url,
     get_connection,
     get_policy,
+    list_crawled_urls_for_domain,
     update_crawl_job,
     upsert_page,
     utc_now_iso,
@@ -25,7 +29,9 @@ from app.safesearch import SafeSearchEngine, extract_domain
 
 USER_AGENT = "FreeInternetSearchEngineBot/1.0 (+https://github.com/wieserd/FreeInternetSearchEngine; SafeSearch crawler)"
 MAX_HTML_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_SITEMAP_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_BODY_CHARS = 50_000
+DEAD_HTTP_STATUSES = (404, 410)
 
 
 @dataclass
@@ -193,8 +199,63 @@ def extract_page_data(url: str, html_text: str) -> ExtractedPage:
     )
 
 
+def extract_robots_sitemaps(robots_text: str) -> list[str]:
+    """Extract Sitemap: URLs declared in a robots.txt file."""
+    sitemaps: list[str] = []
+    seen: set[str] = set()
+    for line in robots_text.splitlines():
+        clean = line.strip()
+        if clean.lower().startswith("sitemap:"):
+            raw_url = clean.split(":", 1)[1].strip()
+            parsed = urlparse(raw_url)
+            if parsed.scheme.lower() in ("http", "https") and raw_url not in seen:
+                seen.add(raw_url)
+                sitemaps.append(raw_url)
+    return sitemaps
+
+
+def _xml_local_name(tag: str) -> str:
+    """Strip XML namespace prefix from an ElementTree tag name."""
+    if "}" in tag:
+        return tag.rsplit("}", 1)[1].lower()
+    return tag.lower()
+
+
+def parse_sitemap_xml(xml_text: str) -> tuple[list[str], list[str]]:
+    """Parse <urlset> and <sitemapindex> XML, returning (page_urls, child_sitemap_urls)."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return [], []
+
+    root_name = _xml_local_name(root.tag)
+    page_urls: list[str] = []
+    child_sitemaps: list[str] = []
+
+    if root_name == "sitemapindex":
+        for child in root:
+            if _xml_local_name(child.tag) != "sitemap":
+                continue
+            for sub in child:
+                if _xml_local_name(sub.tag) == "loc" and sub.text:
+                    loc = sub.text.strip()
+                    if urlparse(loc).scheme.lower() in ("http", "https"):
+                        child_sitemaps.append(loc)
+    elif root_name == "urlset":
+        for child in root:
+            if _xml_local_name(child.tag) != "url":
+                continue
+            for sub in child:
+                if _xml_local_name(sub.tag) == "loc" and sub.text:
+                    loc = sub.text.strip()
+                    if urlparse(loc).scheme.lower() in ("http", "https"):
+                        page_urls.append(loc)
+
+    return page_urls, child_sitemaps
+
+
 class WebCrawler:
-    """Polite asynchronous breadth-first crawler with SafeSearch enforcement."""
+    """Polite asynchronous breadth-first crawler with sitemap.xml, pruning & SafeSearch."""
 
     def __init__(
         self,
@@ -207,6 +268,7 @@ class WebCrawler:
         self.allow_private_hosts = allow_private_hosts
         self.crawl_delay_seconds = crawl_delay_seconds
         self._robots_cache: dict[str, RobotFileParser | None] = {}
+        self._robots_text_cache: dict[str, str] = {}
 
     async def _get_robots(
         self, client: httpx.AsyncClient, origin: str
@@ -218,13 +280,169 @@ class WebCrawler:
         try:
             resp = await client.get(robots_url, timeout=6.0)
             if resp.status_code == 200 and resp.text:
+                self._robots_text_cache[origin] = resp.text
                 rp.parse(resp.text.splitlines())
                 self._robots_cache[origin] = rp
                 return rp
         except Exception:
             pass
+        self._robots_text_cache[origin] = ""
         self._robots_cache[origin] = None
         return None
+
+    async def _fetch_sitemap_text(
+        self, client: httpx.AsyncClient, sitemap_url: str
+    ) -> str:
+        """Fetch an XML or gzipped XML sitemap safely within MAX_SITEMAP_BYTES."""
+        target_ok, _ = is_safe_crawl_target(
+            sitemap_url, allow_private_hosts=self.allow_private_hosts
+        )
+        if not target_ok:
+            return ""
+        try:
+            resp = await client.get(sitemap_url, timeout=10.0)
+            if resp.status_code >= 400:
+                return ""
+            raw = resp.content
+            if len(raw) > MAX_SITEMAP_BYTES:
+                return ""
+            if sitemap_url.lower().endswith(".gz") or raw[:2] == b"\x1f\x8b":
+                try:
+                    raw = gzip.decompress(raw)
+                except Exception:
+                    return ""
+                if len(raw) > MAX_SITEMAP_BYTES:
+                    return ""
+            return raw.decode("utf-8", errors="replace")
+        except Exception:
+            return ""
+
+    async def discover_sitemap_urls(
+        self,
+        client: httpx.AsyncClient,
+        seed_url: str,
+        *,
+        max_urls: int = 100,
+        same_domain_only: bool = True,
+        safesearch: SafeSearchEngine,
+    ) -> list[str]:
+        """Discover crawlable page URLs from sitemap.xml or robots.txt Sitemap directives."""
+        seed_norm = normalize_crawl_url(seed_url)
+        seed_domain = extract_domain(seed_norm)
+        parsed = urlparse(seed_norm)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+
+        candidates: list[str] = []
+        if parsed.path.lower().endswith((".xml", ".xml.gz")):
+            candidates.append(seed_norm)
+        else:
+            await self._get_robots(client, origin)
+            robots_text = self._robots_text_cache.get(origin, "")
+            candidates.extend(extract_robots_sitemaps(robots_text))
+            default_sm = f"{origin}/sitemap.xml"
+            if default_sm not in candidates:
+                candidates.append(default_sm)
+
+        discovered: list[str] = []
+        seen_pages: set[str] = set()
+        seen_sitemaps: set[str] = set()
+        child_queue: list[str] = []
+
+        for sm_url in candidates:
+            if sm_url in seen_sitemaps:
+                continue
+            seen_sitemaps.add(sm_url)
+            xml_text = await self._fetch_sitemap_text(client, sm_url)
+            if not xml_text:
+                continue
+            pages, children = parse_sitemap_xml(xml_text)
+            for c in children:
+                if c not in seen_sitemaps and len(child_queue) < 5:
+                    child_queue.append(c)
+            for p_url in pages:
+                norm_p = normalize_crawl_url(p_url)
+                if norm_p in seen_pages:
+                    continue
+                if same_domain_only and extract_domain(norm_p) != seed_domain:
+                    continue
+                ok_ssrf, _ = is_safe_crawl_target(
+                    norm_p, allow_private_hosts=self.allow_private_hosts
+                )
+                if not ok_ssrf or not safesearch.check_url(norm_p).allowed:
+                    continue
+                seen_pages.add(norm_p)
+                discovered.append(norm_p)
+                if len(discovered) >= max_urls:
+                    return discovered
+
+        for child_sm in child_queue[:5]:
+            if child_sm in seen_sitemaps:
+                continue
+            seen_sitemaps.add(child_sm)
+            xml_text = await self._fetch_sitemap_text(client, child_sm)
+            if not xml_text:
+                continue
+            pages, _ = parse_sitemap_xml(xml_text)
+            for p_url in pages:
+                norm_p = normalize_crawl_url(p_url)
+                if norm_p in seen_pages:
+                    continue
+                if same_domain_only and extract_domain(norm_p) != seed_domain:
+                    continue
+                ok_ssrf, _ = is_safe_crawl_target(
+                    norm_p, allow_private_hosts=self.allow_private_hosts
+                )
+                if not ok_ssrf or not safesearch.check_url(norm_p).allowed:
+                    continue
+                seen_pages.add(norm_p)
+                discovered.append(norm_p)
+                if len(discovered) >= max_urls:
+                    return discovered
+
+        return discovered
+
+    async def prune_dead_pages(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        domain: str | None = None,
+        skip_urls: set[str] | None = None,
+        max_checks: int = 50,
+    ) -> int:
+        """Check previously crawled URLs and remove pages returning HTTP 404/410."""
+        with get_connection(self.db_path) as conn:
+            urls = list_crawled_urls_for_domain(conn, domain=domain, limit=max_checks * 2)
+
+        skip = skip_urls or set()
+        pruned = 0
+        checked = 0
+        for url in urls:
+            if url in skip:
+                continue
+            if checked >= max_checks:
+                break
+            ok_ssrf, _ = is_safe_crawl_target(
+                url, allow_private_hosts=self.allow_private_hosts
+            )
+            if not ok_ssrf:
+                continue
+
+            if checked > 0 and self.crawl_delay_seconds > 0:
+                await asyncio.sleep(self.crawl_delay_seconds)
+            checked += 1
+
+            try:
+                resp = await client.head(url, timeout=6.0)
+                if resp.status_code == 405:
+                    resp = await client.get(url, timeout=8.0)
+                if resp.status_code in DEAD_HTTP_STATUSES:
+                    with get_connection(self.db_path) as conn:
+                        if delete_page_by_url(conn, url, only_crawled=True):
+                            pruned += 1
+            except Exception:
+                continue
+
+        return pruned
 
     async def run_crawl_job(
         self,
@@ -234,13 +452,16 @@ class WebCrawler:
         max_pages: int = 15,
         max_depth: int = 2,
         same_domain_only: bool = True,
+        use_sitemap: bool = False,
+        prune_dead_links: bool = False,
         client: httpx.AsyncClient | None = None,
     ) -> dict:
-        """Execute a BFS crawl job starting from seed_url and persist indexed pages."""
+        """Execute a BFS/sitemap crawl job starting from seed_url and persist indexed pages."""
         max_pages = max(1, min(100, int(max_pages)))
         max_depth = max(0, min(3, int(max_depth)))
         seed_norm = normalize_crawl_url(seed_url)
         seed_domain = extract_domain(seed_norm)
+        is_direct_sitemap = urlparse(seed_norm).path.lower().endswith((".xml", ".xml.gz"))
 
         with get_connection(self.db_path) as conn:
             policy = get_policy(conn)
@@ -280,8 +501,9 @@ class WebCrawler:
         pages_indexed = 0
         pages_skipped = 0
         pages_blocked = 0
+        pages_pruned = 0
 
-        queue: deque[tuple[str, int]] = deque([(seed_norm, 0)])
+        queue: deque[tuple[str, int]] = deque()
         visited: set[str] = set()
 
         owns_client = client is None
@@ -293,6 +515,19 @@ class WebCrawler:
             )
 
         try:
+            if use_sitemap or is_direct_sitemap:
+                sm_urls = await self.discover_sitemap_urls(
+                    client,
+                    seed_norm,
+                    max_urls=max_pages,
+                    same_domain_only=same_domain_only,
+                    safesearch=safesearch,
+                )
+                for u in sm_urls:
+                    queue.append((u, 0))
+            if not queue and not is_direct_sitemap:
+                queue.append((seed_norm, 0))
+
             while queue and pages_crawled < max_pages:
                 current_url, depth = queue.popleft()
                 if current_url in visited:
@@ -330,6 +565,10 @@ class WebCrawler:
 
                 pages_crawled += 1
                 if resp.status_code >= 400:
+                    if prune_dead_links and resp.status_code in DEAD_HTTP_STATUSES:
+                        with get_connection(self.db_path) as conn:
+                            if delete_page_by_url(conn, current_url, only_crawled=True):
+                                pages_pruned += 1
                     pages_skipped += 1
                     continue
 
@@ -370,6 +609,7 @@ class WebCrawler:
                             pages_indexed=pages_indexed,
                             pages_skipped=pages_skipped,
                             pages_blocked=pages_blocked,
+                            pages_pruned=pages_pruned,
                         )
                     continue
 
@@ -395,6 +635,7 @@ class WebCrawler:
                         pages_indexed=pages_indexed,
                         pages_skipped=pages_skipped,
                         pages_blocked=pages_blocked,
+                        pages_pruned=pages_pruned,
                     )
 
                 # Enqueue outgoing links if depth allows
@@ -409,6 +650,12 @@ class WebCrawler:
                             continue
                         queue.append((link, depth + 1))
 
+            if prune_dead_links:
+                extra_pruned = await self.prune_dead_pages(
+                    client, domain=seed_domain, skip_urls=visited, max_checks=50
+                )
+                pages_pruned += extra_pruned
+
             with get_connection(self.db_path) as conn:
                 update_crawl_job(
                     conn,
@@ -418,6 +665,7 @@ class WebCrawler:
                     pages_indexed=pages_indexed,
                     pages_skipped=pages_skipped,
                     pages_blocked=pages_blocked,
+                    pages_pruned=pages_pruned,
                     finished_at=utc_now_iso(),
                 )
             return {
@@ -426,6 +674,7 @@ class WebCrawler:
                 "pages_indexed": pages_indexed,
                 "pages_skipped": pages_skipped,
                 "pages_blocked": pages_blocked,
+                "pages_pruned": pages_pruned,
             }
         except Exception as exc:
             with get_connection(self.db_path) as conn:
@@ -437,6 +686,7 @@ class WebCrawler:
                     pages_indexed=pages_indexed,
                     pages_skipped=pages_skipped,
                     pages_blocked=pages_blocked,
+                    pages_pruned=pages_pruned,
                     error_message=str(exc)[:400],
                     finished_at=utc_now_iso(),
                 )
